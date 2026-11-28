@@ -489,7 +489,9 @@ impl Evaluator {
             "a" | "x" => Reading { click: inp.a, ..Default::default() },
             "b" | "y" => Reading { click: inp.b, ..Default::default() },
             "system" | "application_menu" => Reading { click: inp.system, ..Default::default() },
-            "thumbrest" => Reading { touch: inp.thumbrest, ..Default::default() },
+            // A rest has nothing to click: resting on it is the press, so its
+            // Click, Touch and Double press all work.
+            "thumbrest" => Reading { click: inp.thumbrest, touch: inp.thumbrest, ..Default::default() },
             _ => Reading::default(),
         }
     }
@@ -827,6 +829,28 @@ mod tests {
         let i = d.add_source(MOUSE_SET, Hand::Right, "b", Mode::Button, None);
         d.set_output(MOUSE_SET, i, "click", Some(STILL_CLICK), None);
         assert!(mouse_summary(&d, idx).ends_with(" · B button (right): click without moving the cursor · Thumbstick: scroll wheel"));
+    }
+
+    #[test]
+    fn the_thumb_rest_presses_by_touch() {
+        let t0 = Instant::now();
+        for slot in ["click", "touch"] {
+            let mut d = BindingDoc::empty("oculus_touch");
+            let i = d.add_source(PLAYSPACE, Hand::Left, "thumbrest", Mode::Button, None);
+            d.set_output(PLAYSPACE, i, slot, Some(MOVE), None);
+            let mut ev = Evaluator::default();
+            assert!(frame(&mut ev, &d, HandInput { thumbrest: true, ..IDLE }, t0).has(Hand::Left, MOVE), "{slot}");
+            assert!(!frame(&mut ev, &d, IDLE, t0).has(Hand::Left, MOVE), "{slot}");
+        }
+        // Two quick rests: a double press.
+        let mut d = BindingDoc::empty("oculus_touch");
+        let i = d.add_source(PLAYSPACE, Hand::Left, "thumbrest", Mode::Button, None);
+        d.set_output(PLAYSPACE, i, "double", Some(SNAP), None);
+        let mut ev = Evaluator::default();
+        let rest = HandInput { thumbrest: true, ..IDLE };
+        assert!(!frame(&mut ev, &d, rest, t0).has(Hand::Left, SNAP));
+        frame(&mut ev, &d, IDLE, t0 + Duration::from_millis(100));
+        assert!(frame(&mut ev, &d, rest, t0 + Duration::from_millis(200)).has(Hand::Left, SNAP));
     }
 
     #[test]

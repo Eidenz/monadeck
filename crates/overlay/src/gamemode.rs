@@ -41,6 +41,8 @@ pub struct RawHand {
     pub pad: (f32, f32),
     pub pad_force: f32,
     pub pad_touch: bool,
+    /// A finger on the thumb rest (Touch controllers).
+    pub thumbrest: bool,
 }
 
 pub use monadeck_core::gamepad_profiles::{Hand, Input, Profile, Target};
