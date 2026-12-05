@@ -53,6 +53,29 @@ pub fn detect_server() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+pub fn flatpak_installed(app_id: &str) -> bool {
+    std::process::Command::new("flatpak")
+        .args(["info", app_id])
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+pub fn flatpak_location(app_id: &str) -> Option<PathBuf> {
+    let out = std::process::Command::new("flatpak")
+        .args(["info", "--show-location", app_id])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let loc = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if loc.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(loc))
+    }
+}
+
 /// WiVRn's OpenXR runtime manifest (`openxr_wivrn.json`), derived from where the
 /// server binary lives (`<prefix>/bin/wivrn-server` → `<prefix>/share/openxr/1/`).
 /// Multi-arch installs suffix the file (`openxr_wivrn.x86_64.json`); we prefer
@@ -78,6 +101,23 @@ pub fn manifest_for(server_bin: &Path) -> Option<PathBuf> {
         .collect();
     candidates.sort();
     candidates.into_iter().next()
+}
+
+pub fn manifest_for_flatpak(app_id: &str) -> Option<PathBuf> {
+    if let Some(base) = flatpak_location(app_id) {
+        let p = base.join("files").join("share").join("openxr").join("1").join("openxr_wivrn.json");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let fallback = PathBuf::from("/var/lib/flatpak/app")
+        .join(app_id)
+        .join("current/active/files/share/openxr/1/openxr_wivrn.json");
+    if fallback.is_file() {
+        Some(fallback)
+    } else {
+        None
+    }
 }
 
 /// `$XDG_RUNTIME_DIR/wivrn/comp_ipc` — WiVRn's Monado IPC socket (it is *not*

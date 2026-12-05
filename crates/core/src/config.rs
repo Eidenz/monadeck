@@ -8,6 +8,7 @@ use crate::audio_devices::AudioDevice;
 use crate::basestations::{self, Power};
 use crate::paths::monadeck_config_dir;
 use crate::plugins::Plugin;
+use crate::wivrn;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -86,7 +87,8 @@ pub struct MonadeckConfig {
     /// Explicit path to `wivrn-server`. `None` = autodetect (`$PATH`, then the
     /// usual system prefixes). Only used when `backend` is [`Backend::Wivrn`].
     #[serde(default)]
-    pub wivrn_server_path: Option<PathBuf>,
+    #[serde(alias = "wivrn_server_path")]
+    pub wivrn_path_or_id: Option<String>,
 
     /// Directory that contains the xrizer OpenVR runtime (the path written into
     /// `openvrpaths.vrpath`'s `runtime` list). `None` until the user sets it.
@@ -219,7 +221,7 @@ impl Default for MonadeckConfig {
             // more honest but this makes first-run autodetect cheaper to attempt.
             monado_prefix: PathBuf::new(),
             backend: Backend::default(),
-            wivrn_server_path: None,
+            wivrn_path_or_id: None,
             xrizer_path: None,
             ovr_runtime: OvrRuntime::default(),
             minimize_to_tray: true,
@@ -331,9 +333,16 @@ impl MonadeckConfig {
     /// The `wivrn-server` binary to spawn: the explicit override when set (and
     /// present), else autodetected. `None` when WiVRn isn't installed.
     pub fn wivrn_server_bin(&self) -> Option<PathBuf> {
-        if let Some(p) = &self.wivrn_server_path {
-            if p.is_file() {
-                return Some(p.clone());
+        if let Some(v) = &self.wivrn_path_or_id {
+            let p = PathBuf::from(v);
+            if p.is_absolute() {
+                if p.is_file() { return Some(p); }
+                if p.is_dir() {
+                    let bin = p.join("bin/wivrn-server");
+                    if bin.is_file() { return Some(bin); }
+                }
+            } else if wivrn::flatpak_installed(v) {
+                return Some(PathBuf::from(v)); // sentinel for flatpak id
             }
         }
         crate::wivrn::detect_server()
@@ -366,7 +375,17 @@ impl MonadeckConfig {
     pub fn backend_available(&self) -> bool {
         match self.backend {
             Backend::Monado => self.prefix_looks_valid(),
-            Backend::Wivrn => self.wivrn_server_bin().is_some(),
+            Backend::Wivrn => {
+                if let Some(v) = &self.wivrn_path_or_id {
+                    let p = PathBuf::from(v);
+                    if p.is_absolute() {
+                        return p.is_file() || p.join("bin/wivrn-server").is_file();
+                    } else {
+                        return wivrn::flatpak_installed(v);
+                    }
+                }
+                self.wivrn_server_bin().is_some()
+            }
         }
     }
 }

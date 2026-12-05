@@ -20,7 +20,7 @@ export interface InstalledApp {
 export interface MonadeckConfig {
   monado_prefix: string;
   backend: Backend;
-  wivrn_server_path: string | null;
+  wivrn_path_or_id: string | null;
   xrizer_path: string | null;
   ovr_runtime: OvrRuntime;
   minimize_to_tray: boolean;

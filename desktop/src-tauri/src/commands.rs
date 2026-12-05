@@ -22,7 +22,7 @@ use monadeck_core::uevr;
 use monadeck_core::wivrn::{self, WivrnStatus};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tauri::{Manager, State};
@@ -127,8 +127,25 @@ pub fn finish_welcome(app: tauri::AppHandle, state: State<AppState>) -> CmdResul
 
 /// Best-effort guess at the `wivrn-server` binary.
 #[tauri::command]
-pub fn autodetect_wivrn() -> Option<String> {
-    wivrn::detect_server().map(|p| p.to_string_lossy().to_string())
+pub fn autodetect_wivrn(state: State<AppState>) -> Option<String> {
+    if wivrn::flatpak_installed("io.github.wivrn.wivrn") {
+        {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.wivrn_path_or_id = Some("io.github.wivrn.wivrn".to_string());
+            let _ = cfg.save();
+        }
+        return Some("io.github.wivrn.wivrn".to_string());
+    }
+    if let Some(p) = wivrn::detect_server() {
+        let s = p.to_string_lossy().to_string();
+        {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.wivrn_path_or_id = Some(s.clone());
+            let _ = cfg.save();
+        }
+        return Some(s);
+    }
+    None
 }
 
 /// Search `$PATH` for an executable.
@@ -521,15 +538,40 @@ pub(crate) fn stop_grace(cfg: &MonadeckConfig) -> Duration {
 /// Start WiVRn's server. It idles until a headset connects; the session watch
 /// then launches the plugins/overlay per headset session (see `wivrn_watch`).
 fn start_wivrn(st: &AppState, cfg: MonadeckConfig) -> CmdResult<()> {
-    let bin = cfg.wivrn_server_bin().ok_or_else(|| {
-        "wivrn-server not found — install WiVRn or set its path in Settings".to_string()
-    })?;
-    let manifest = wivrn::manifest_for(&bin).ok_or_else(|| {
-        format!(
-            "WiVRn's OpenXR manifest (openxr_wivrn.json) not found next to {}",
-            bin.display()
-        )
-    })?;
+    // Resolve wivrn_path_or_id -> system binary or flatpak app id.
+    let raw = cfg.wivrn_path_or_id.as_deref().unwrap_or("");
+    let is_abs_path = Path::new(raw).is_absolute() && Path::new(raw).exists();
+
+    let (is_flatpak, app_id, server_bin, manifest) = if is_abs_path {
+        // System binary or prefix path supplied by the user.
+        let p = PathBuf::from(raw);
+        let bin = if p.is_file() {
+            p
+        } else {
+            p.join("bin/wivrn-server")
+        };
+        let man = wivrn::manifest_for(&bin).ok_or_else(|| {
+            format!(
+                "WiVRn's OpenXR manifest (openxr_wivrn.json) not found next to {}",
+                bin.display()
+            )
+        })?;
+        (false, None, bin, man)
+    } else {
+        // Treat as Flatpak app id. Prefer explicit id, otherwise try the known one.
+        let id = if !raw.is_empty() {
+            raw.to_string()
+        } else {
+            "io.github.wivrn.wivrn".to_string()
+        };
+        if !wivrn::flatpak_installed(&id) {
+            return Err(format!("Flatpak WiVRn app '{id}' is not installed"));
+        }
+        let man = wivrn::manifest_for_flatpak(&id).ok_or_else(|| {
+            format!("WiVRn's OpenXR manifest not found for Flatpak app '{id}'")
+        })?;
+        (true, Some(id), PathBuf::new(), man)
+    };
 
     // Never spawn a second server: it would unlink the running one's IPC socket
     // path and then die. A server we didn't start (the WiVRn dashboard's, a
@@ -554,14 +596,29 @@ fn start_wivrn(st: &AppState, cfg: MonadeckConfig) -> CmdResult<()> {
     crate::runtime_watch::start(st);
 
     let env = service_env(&cfg);
-    let args = wivrn::server_args();
-    st.runner
-        .lock()
-        .unwrap()
-        .start(&bin.to_string_lossy(), &args, &env)
-        .map_err(|e| format!("failed to start wivrn-server: {e}"))?;
-    st.deliberate_stop.store(false, Ordering::SeqCst);
+    if is_flatpak {
+        let id = app_id.unwrap();
+        let mut cmd_args = vec![
+            "run".to_string(),
+            "--command=wivrn-server".to_string(),
+            id,
+        ];
+        cmd_args.extend(wivrn::server_args());
+        st.runner
+            .lock()
+            .unwrap()
+            .start("flatpak", &cmd_args, &env)
+            .map_err(|e| format!("failed to start wivrn-server via flatpak: {e}"))?;
+    } else {
+        let args = wivrn::server_args();
+        st.runner
+            .lock()
+            .unwrap()
+            .start(&server_bin.to_string_lossy(), &args, &env)
+            .map_err(|e| format!("failed to start wivrn-server: {e}"))?;
+    }
 
+    st.deliberate_stop.store(false, Ordering::SeqCst);
     // The bus name appears ~1–2 s after spawn; give it a moment so the deck
     // shows live status right away, but don't fail the start if it's slow.
     for _ in 0..30 {

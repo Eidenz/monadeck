@@ -119,10 +119,10 @@ export async function loadInitial() {
     }
     // WiVRn is autodetected at start time too; pinning the found path here just
     // makes the Settings field show where it lives.
-    if (!app.config.wivrn_server_path) {
+    if (!app.config.wivrn_path_or_id) {
       const w = await api.autodetectWivrn();
       if (w) {
-        app.config.wivrn_server_path = w;
+        app.config.wivrn_path_or_id = w;
         changed = true;
       }
     }
