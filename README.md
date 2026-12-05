@@ -48,7 +48,7 @@ It deliberately doesn't build Monado from source or manage drivers. For that, [E
 ## Requirements
 
 - **Linux** with a Wayland desktop (the screen mirror uses the desktop portal and PipeWire; KDE is what it's tested on).
-- A **Monado**-based OpenXR runtime and **xrizer** for OpenVR games, though not up front: Monadeck can install prebuilt builds of its Monado and xrizer forks for you (Settings → General → *Install built-in*), or use your own. For a standalone headset, install **WiVRn** (26.6 or newer) and choose it as the runtime instead.
+- A **Monado**-based OpenXR runtime and **xrizer** for OpenVR games, though not up front: Monadeck can install prebuilt builds of its Monado and xrizer forks for you (Settings → General → *Install built-in*), or use your own. For a standalone headset, install **WiVRn** (26.6 or newer, from your distribution or as a Flatpak) and choose it as the runtime instead.
 - **Steam** (with Proton for Windows games) for your library and cover art. Lighthouse headsets also need **SteamVR** installed: Monado uses its tracking driver, but SteamVR itself never runs.
 - Some features need the [Monado fork](https://github.com/Eidenz/Monado): controller freeze, in-headset screenshots, device hotplug, switched-off and out-of-tracking device states, glove batteries, letting go of switched-off controllers, and setting the floor without SteamVR. They hide themselves on stock Monado.
 

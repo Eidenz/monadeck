@@ -126,10 +126,11 @@ pub fn finish_welcome(app: tauri::AppHandle, state: State<AppState>) -> CmdResul
     Ok(())
 }
 
-/// Best-effort guess at the `wivrn-server` binary.
+/// Best-effort guess at where WiVRn is, as the setting names it: the path of
+/// `wivrn-server`, or the app id of its Flatpak.
 #[tauri::command]
 pub fn autodetect_wivrn() -> Option<String> {
-    wivrn::detect_server().map(|p| p.to_string_lossy().to_string())
+    wivrn::detect().map(|install| install.setting())
 }
 
 /// Search `$PATH` for an executable.
@@ -229,7 +230,7 @@ pub async fn capabilities_status(state: State<'_, AppState>) -> CmdResult<String
         // shouldn't setcap. Report "not needed" so the nudges stay quiet; the
         // one status the deck still cares about is whether it's installed.
         if cfg.backend == Backend::Wivrn {
-            return if cfg.wivrn_server_bin().is_some() {
+            return if cfg.wivrn_install().is_some() {
                 "not_needed".to_string()
             } else {
                 "no_binary".to_string()
@@ -522,14 +523,12 @@ pub(crate) fn stop_grace(cfg: &MonadeckConfig) -> Duration {
 /// Start WiVRn's server. It idles until a headset connects; the session watch
 /// then launches the plugins/overlay per headset session (see `wivrn_watch`).
 fn start_wivrn(st: &AppState, cfg: MonadeckConfig) -> CmdResult<()> {
-    let bin = cfg.wivrn_server_bin().ok_or_else(|| {
-        "wivrn-server not found — install WiVRn or set its path in Settings".to_string()
+    let install = cfg.wivrn_install().ok_or_else(|| {
+        "WiVRn not found — install it (your distribution's package, or the Flatpak) or set where it is in Settings"
+            .to_string()
     })?;
-    let manifest = wivrn::manifest_for(&bin).ok_or_else(|| {
-        format!(
-            "WiVRn's OpenXR manifest (openxr_wivrn.json) not found next to {}",
-            bin.display()
-        )
+    let manifest = install.manifest().ok_or_else(|| {
+        format!("WiVRn's OpenXR manifest (openxr_wivrn.json) not found for {install}")
     })?;
 
     // Never spawn a second server: it would unlink the running one's IPC socket
@@ -555,12 +554,12 @@ fn start_wivrn(st: &AppState, cfg: MonadeckConfig) -> CmdResult<()> {
     crate::runtime_watch::start(st);
 
     let env = service_env(&cfg);
-    let args = wivrn::server_args();
+    let (program, args) = install.server_command();
     st.runner
         .lock()
         .unwrap()
-        .start(&bin.to_string_lossy(), &args, &env)
-        .map_err(|e| format!("failed to start wivrn-server: {e}"))?;
+        .start(&program, &args, &env)
+        .map_err(|e| format!("failed to start wivrn-server ({install}): {e}"))?;
     st.deliberate_stop.store(false, Ordering::SeqCst);
 
     // The bus name appears ~1–2 s after spawn; give it a moment so the deck
@@ -675,6 +674,27 @@ fn merge_freeze(st: &AppState) {
     });
 }
 
+/// With WiVRn running, ask its server to quit over the bus before the runner is
+/// told to stop it: Quit tears down a live headset session and any app WiVRn
+/// launched before exiting, and it is the only clean stop the Flatpak's server
+/// has, since no signal of ours reaches into its sandbox. The runner's
+/// terminate then reaps it, or stops it the hard way if Quit failed.
+pub(crate) fn quit_wivrn(st: &AppState, cfg: &MonadeckConfig) {
+    if cfg.backend != Backend::Wivrn || !st.runner.lock().unwrap().is_running() {
+        return;
+    }
+    if let Err(e) = wivrn::quit() {
+        log::warn!("WiVRn Quit over D-Bus failed ({e}); stopping it without");
+        return;
+    }
+    for _ in 0..30 {
+        if !st.runner.lock().unwrap().is_running() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// The stop itself (shared by the Stop button and the freeze recovery).
 fn stop_blocking(st: &AppState) {
     // Ours, not a crash — flagged before the process goes away.
@@ -689,21 +709,7 @@ fn stop_blocking(st: &AppState) {
     // leave before it shuts down.
     st.monado.release();
 
-    if cfg.backend == Backend::Wivrn && st.runner.lock().unwrap().is_running() {
-        // Ask nicely over the bus first: Quit tears down a live headset
-        // session and any app WiVRn launched before exiting. The runner's
-        // terminate() below then reaps it (or SIGTERMs it if Quit failed).
-        if let Err(e) = wivrn::quit() {
-            log::warn!("WiVRn Quit over D-Bus failed ({e}); falling back to SIGTERM");
-        } else {
-            for _ in 0..30 {
-                if !st.runner.lock().unwrap().is_running() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        }
-    }
+    quit_wivrn(st, &cfg);
     st.runner.lock().unwrap().terminate_within(stop_grace(&cfg));
     crate::vr_audio::restore(st);
 

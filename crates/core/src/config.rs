@@ -83,10 +83,13 @@ pub struct MonadeckConfig {
     #[serde(default)]
     pub backend: Backend,
 
-    /// Explicit path to `wivrn-server`. `None` = autodetect (`$PATH`, then the
-    /// usual system prefixes). Only used when `backend` is [`Backend::Wivrn`].
+    /// Which WiVRn to run: the path of `wivrn-server` (or of the prefix it is
+    /// installed under), or the app id of its Flatpak. `None` = autodetect
+    /// (see [`crate::wivrn::detect`]). Only used when `backend` is
+    /// [`Backend::Wivrn`]. Was `wivrn_server_path`, a path only, up to 2.2.2.
     #[serde(default)]
-    pub wivrn_server_path: Option<PathBuf>,
+    #[serde(alias = "wivrn_server_path")]
+    pub wivrn_path_or_id: Option<String>,
 
     /// Directory that contains the xrizer OpenVR runtime (the path written into
     /// `openvrpaths.vrpath`'s `runtime` list). `None` until the user sets it.
@@ -219,7 +222,7 @@ impl Default for MonadeckConfig {
             // more honest but this makes first-run autodetect cheaper to attempt.
             monado_prefix: PathBuf::new(),
             backend: Backend::default(),
-            wivrn_server_path: None,
+            wivrn_path_or_id: None,
             xrizer_path: None,
             ovr_runtime: OvrRuntime::default(),
             minimize_to_tray: true,
@@ -328,15 +331,14 @@ impl MonadeckConfig {
 
     // --- WiVRn ------------------------------------------------------------
 
-    /// The `wivrn-server` binary to spawn: the explicit override when set (and
-    /// present), else autodetected. `None` when WiVRn isn't installed.
-    pub fn wivrn_server_bin(&self) -> Option<PathBuf> {
-        if let Some(p) = &self.wivrn_server_path {
-            if p.is_file() {
-                return Some(p.clone());
-            }
-        }
-        crate::wivrn::detect_server()
+    /// The WiVRn to run: the one the setting names when it is there, else
+    /// autodetected, so a setting left empty or gone stale still finds one.
+    /// `None` when WiVRn isn't installed.
+    pub fn wivrn_install(&self) -> Option<crate::wivrn::Install> {
+        self.wivrn_path_or_id
+            .as_deref()
+            .and_then(crate::wivrn::Install::from_setting)
+            .or_else(crate::wivrn::detect)
     }
 
     /// Lighthouse devices are tracked by SteamVR's own driver (Monado's
@@ -366,7 +368,42 @@ impl MonadeckConfig {
     pub fn backend_available(&self) -> bool {
         match self.backend {
             Backend::Monado => self.prefix_looks_valid(),
-            Backend::Wivrn => self.wivrn_server_bin().is_some(),
+            Backend::Wivrn => self.wivrn_install().is_some(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The setting was `wivrn_server_path` up to 2.2.2: a config written then
+    /// keeps its WiVRn, and is saved back under the one name.
+    #[test]
+    fn the_old_wivrn_setting_is_still_read() {
+        let mut json = serde_json::to_value(MonadeckConfig::default()).unwrap();
+        let map = json.as_object_mut().unwrap();
+        map.remove("wivrn_path_or_id");
+        map.insert("wivrn_server_path".into(), "/opt/wivrn/bin/wivrn-server".into());
+        let cfg: MonadeckConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(cfg.wivrn_path_or_id.as_deref(), Some("/opt/wivrn/bin/wivrn-server"));
+
+        let saved = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(saved["wivrn_path_or_id"], "/opt/wivrn/bin/wivrn-server");
+        assert!(saved.get("wivrn_server_path").is_none());
+    }
+
+    /// A setting that leads nowhere falls back on what can be found, the same
+    /// answer for "is it there" and for the start.
+    #[test]
+    fn a_stale_wivrn_setting_falls_back_on_detection() {
+        let mut cfg = MonadeckConfig::default();
+        cfg.backend = Backend::Wivrn;
+        let found = crate::wivrn::detect();
+        for stale in [None, Some(""), Some("/nonexistent/bin/wivrn-server"), Some("org.example.Gone")] {
+            cfg.wivrn_path_or_id = stale.map(str::to_string);
+            assert_eq!(cfg.wivrn_install(), found, "setting {stale:?}");
+            assert_eq!(cfg.backend_available(), found.is_some(), "setting {stale:?}");
         }
     }
 }

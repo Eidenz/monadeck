@@ -189,7 +189,7 @@
     <div class="notice">
       {app.service.available
         ? "Start the service from the deck to pair headsets and edit the server's settings."
-        : "wivrn-server was not found. Install WiVRn (your distro package or the flatpak) and set its path in General."}
+        : "WiVRn was not found. Install it (your distro package or the Flatpak) or set where it is in General."}
     </div>
   {/if}
 
@@ -391,7 +391,7 @@
       {#if cfgError}<span class="install-ok bad">{cfgError}</span>{/if}
     </div>
     <span class="note">
-      The full <code>~/.config/wivrn/config.json</code>, written by the server. Handy
+      WiVRn's full <code>config.json</code>, written by the server. Handy
       keys: <code>application</code> (launch a command when the headset connects),
       <code>port</code>, <code>hostname</code>, <code>publish-service</code>.
     </span>
