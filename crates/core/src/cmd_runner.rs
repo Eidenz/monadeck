@@ -6,10 +6,11 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, sleep, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use crate::host;
 
 /// Keep memory bounded for a long-running session; monado is chatty.
@@ -47,6 +48,9 @@ pub struct CmdRunner {
     log: Arc<Mutex<LogBuf>>,
     threads: Vec<JoinHandle<()>>,
     last_exit: Option<i32>,
+    /// The process was started with `flatpak run`: it is a sandbox's launcher,
+    /// not the app, which changes how it is stopped.
+    sandboxed: bool,
 }
 
 impl Default for CmdRunner {
@@ -62,6 +66,7 @@ impl CmdRunner {
             log: Arc::new(Mutex::new(LogBuf::default())),
             threads: Vec::new(),
             last_exit: None,
+            sandboxed: false,
         }
     }
 
@@ -95,6 +100,7 @@ impl CmdRunner {
 
         self.process = Some(child);
         self.last_exit = None;
+        self.sandboxed = Path::new(command).file_name().is_some_and(|n| n == "flatpak");
         Ok(())
     }
 
@@ -150,6 +156,13 @@ impl CmdRunner {
             return;
         };
         let pid = proc.id() as libc::pid_t;
+        if self.sandboxed {
+            // A signal to the launcher ends the launcher alone: the app would
+            // carry on in its sandbox. Flatpak stops the sandbox instead, and
+            // the launcher then exits by itself; the signal below is for when
+            // that could not be done.
+            crate::flatpak::kill_instance_of(proc.id());
+        }
         unsafe { libc::kill(pid, libc::SIGTERM) };
 
         // Give it the grace period, then force-kill if still alive.
@@ -175,9 +188,18 @@ impl CmdRunner {
         self.join_readers();
     }
 
+    /// Wait for the readers to take in what the process last said. Their pipes
+    /// close with the last process holding them, which is not ours when it left
+    /// one of its own behind: past a moment, the readers finish on their own.
     fn join_readers(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(1);
         for t in self.threads.drain(..) {
-            let _ = t.join();
+            while !t.is_finished() && Instant::now() < deadline {
+                sleep(Duration::from_millis(10));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            }
         }
     }
 
@@ -231,5 +253,35 @@ mod tests {
         let lines = r.lines();
         assert!(lines.iter().any(|l| l == "hello"));
         assert!(lines.iter().any(|l| l == "world"));
+    }
+
+    /// What a sandbox's launcher does when signalled: it goes, and what it
+    /// started stays, with the output pipes still open.
+    #[test]
+    fn a_process_left_behind_does_not_hold_up_the_stop() {
+        let mut r = CmdRunner::new();
+        r.start(
+            "sh",
+            &["-c".into(), "sleep 30 & echo $!; wait".into()],
+            &HashMap::new(),
+        )
+        .unwrap();
+        let mut left_behind = None;
+        for _ in 0..100 {
+            left_behind = r.lines().first().and_then(|l| l.trim().parse::<i32>().ok());
+            if left_behind.is_some() {
+                break;
+            }
+            sleep(Duration::from_millis(20));
+        }
+        let left_behind = left_behind.expect("the pid of the process left behind");
+
+        let started = Instant::now();
+        r.terminate();
+        let took = started.elapsed();
+        // Tidy up before judging, whatever the outcome.
+        unsafe { libc::kill(left_behind, libc::SIGKILL) };
+        assert!(took < Duration::from_secs(5), "stop took {took:?}");
+        assert!(!r.is_running());
     }
 }

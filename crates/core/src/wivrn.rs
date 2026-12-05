@@ -5,7 +5,10 @@
 //! the `XR_EXTX_overlay` extension), so the device strip, app list and the
 //! in-headset overlay all work unchanged. What differs is the control surface:
 //!
-//! - **Start** = spawn `wivrn-server` (no D-Bus activation exists). We pass
+//! - **Start** = spawn `wivrn-server` (no D-Bus activation exists), the
+//!   system's or the Flatpak's ([`Install`]): the Flatpak lets its server own
+//!   the bus name and shares its socket directory, so nothing else differs
+//!   from this side. We pass
 //!   `--no-manage-active-runtime` so *we* wire the runtime files with our own
 //!   backup/restore, exactly like the Monado backend — WiVRn would otherwise
 //!   symlink `active_runtime.json` and rewrite `openvrpaths.vrpath` itself.
@@ -53,27 +56,93 @@ pub fn detect_server() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-pub fn flatpak_installed(app_id: &str) -> bool {
-    std::process::Command::new("flatpak")
-        .args(["info", app_id])
-        .status()
-        .is_ok_and(|s| s.success())
+/// WiVRn's app on Flathub: the dashboard, with the server beside it.
+pub const FLATPAK_ID: &str = "io.github.wivrn.wivrn";
+
+/// A WiVRn that Monadeck can run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Install {
+    /// `wivrn-server` on the system: a distribution's package, or a build.
+    Binary(PathBuf),
+    /// The Flatpak: its app id, and where its files are on this side of the
+    /// sandbox (what the app sees as `/app`).
+    Flatpak { id: String, files: PathBuf },
 }
 
-pub fn flatpak_location(app_id: &str) -> Option<PathBuf> {
-    let out = std::process::Command::new("flatpak")
-        .args(["info", "--show-location", app_id])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+impl Install {
+    /// The install a setting names: the path of `wivrn-server` or of the
+    /// prefix it was installed under, or a Flatpak's app id. `None` when
+    /// nothing is there.
+    pub fn from_setting(value: &str) -> Option<Self> {
+        let value = value.trim();
+        let path = Path::new(value);
+        if path.is_absolute() {
+            if path.is_file() {
+                return Some(Install::Binary(path.to_path_buf()));
+            }
+            let bin = path.join("bin/wivrn-server");
+            return bin.is_file().then_some(Install::Binary(bin));
+        }
+        let files = crate::flatpak::app_files(value)?;
+        files
+            .join("bin/wivrn-server")
+            .is_file()
+            .then(|| Install::Flatpak {
+                id: value.to_string(),
+                files,
+            })
     }
-    let loc = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if loc.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(loc))
+
+    /// What names this install in the settings: the reverse of
+    /// [`from_setting`](Self::from_setting).
+    pub fn setting(&self) -> String {
+        match self {
+            Install::Binary(bin) => bin.to_string_lossy().to_string(),
+            Install::Flatpak { id, .. } => id.clone(),
+        }
     }
+
+    /// Its OpenXR runtime manifest, for the apps outside the sandbox.
+    pub fn manifest(&self) -> Option<PathBuf> {
+        match self {
+            Install::Binary(bin) => manifest_for(bin),
+            Install::Flatpak { files, .. } => manifest_in(&files.join("share/openxr/1")),
+        }
+    }
+
+    /// The command line that starts its server, [`server_args`] included.
+    pub fn server_command(&self) -> (String, Vec<String>) {
+        match self {
+            Install::Binary(bin) => (bin.to_string_lossy().to_string(), server_args()),
+            Install::Flatpak { id, .. } => {
+                crate::flatpak::run_command(id, "wivrn-server", &server_args())
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Install {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Install::Binary(bin) => write!(f, "{}", bin.display()),
+            Install::Flatpak { id, .. } => write!(f, "the Flatpak {id}"),
+        }
+    }
+}
+
+/// Find WiVRn without being told where: `wivrn-server` on the system first,
+/// as before the Flatpak was an option, then the Flatpak from Flathub.
+pub fn detect() -> Option<Install> {
+    detect_server().map(Install::Binary).or_else(|| {
+        let files = crate::flatpak::app_files_nearby(FLATPAK_ID)?;
+        files
+            .join("bin/wivrn-server")
+            .is_file()
+            .then(|| Install::Flatpak {
+                id: FLATPAK_ID.to_string(),
+                files,
+            })
+    })
 }
 
 /// WiVRn's OpenXR runtime manifest (`openxr_wivrn.json`), derived from where the
@@ -82,12 +151,16 @@ pub fn flatpak_location(app_id: &str) -> Option<PathBuf> {
 /// the plain name, then any `openxr_wivrn*.json`.
 pub fn manifest_for(server_bin: &Path) -> Option<PathBuf> {
     let prefix = server_bin.parent()?.parent()?;
-    let dir = prefix.join("share").join("openxr").join("1");
+    manifest_in(&prefix.join("share").join("openxr").join("1"))
+}
+
+/// The manifest in a `share/openxr/1` directory.
+fn manifest_in(dir: &Path) -> Option<PathBuf> {
     let plain = dir.join("openxr_wivrn.json");
     if plain.is_file() {
         return Some(plain);
     }
-    let mut candidates: Vec<PathBuf> = std::fs::read_dir(&dir)
+    let mut candidates: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
         .map(|e| e.path())
@@ -101,23 +174,6 @@ pub fn manifest_for(server_bin: &Path) -> Option<PathBuf> {
         .collect();
     candidates.sort();
     candidates.into_iter().next()
-}
-
-pub fn manifest_for_flatpak(app_id: &str) -> Option<PathBuf> {
-    if let Some(base) = flatpak_location(app_id) {
-        let p = base.join("files").join("share").join("openxr").join("1").join("openxr_wivrn.json");
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    let fallback = PathBuf::from("/var/lib/flatpak/app")
-        .join(app_id)
-        .join("current/active/files/share/openxr/1/openxr_wivrn.json");
-    if fallback.is_file() {
-        Some(fallback)
-    } else {
-        None
-    }
 }
 
 /// `$XDG_RUNTIME_DIR/wivrn/comp_ipc` — WiVRn's Monado IPC socket (it is *not*
@@ -345,6 +401,79 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A prefix with `bin/wivrn-server` and its manifest, as a build installs.
+    fn fake_prefix(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("monadeck_wivrn_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("share/openxr/1")).unwrap();
+        std::fs::write(root.join("bin/wivrn-server"), "").unwrap();
+        std::fs::write(root.join("share/openxr/1/openxr_wivrn.json"), "{}").unwrap();
+        root
+    }
+
+    #[test]
+    fn a_setting_names_the_binary_or_its_prefix() {
+        let root = fake_prefix("setting");
+        let bin = root.join("bin/wivrn-server");
+        let by_file = Install::from_setting(&bin.to_string_lossy()).unwrap();
+        assert_eq!(by_file, Install::Binary(bin.clone()));
+        assert_eq!(by_file.setting(), bin.to_string_lossy());
+        // The prefix it was installed under says the same.
+        let by_prefix = Install::from_setting(&root.to_string_lossy()).unwrap();
+        assert_eq!(by_prefix, Install::Binary(bin.clone()));
+        assert_eq!(
+            by_prefix.manifest().unwrap(),
+            root.join("share/openxr/1/openxr_wivrn.json")
+        );
+        assert_eq!(
+            by_prefix.server_command(),
+            (bin.to_string_lossy().to_string(), server_args())
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_setting_that_leads_nowhere_is_no_install() {
+        assert_eq!(Install::from_setting("/nonexistent/bin/wivrn-server"), None);
+        assert_eq!(Install::from_setting(""), None);
+        // Not a path and not an app id: never handed to flatpak.
+        assert_eq!(Install::from_setting("wivrn-server"), None);
+        assert_eq!(Install::from_setting("--command=sh"), None);
+        // An app id of something that isn't installed.
+        assert_eq!(Install::from_setting("org.example.NotInstalledAnywhere"), None);
+    }
+
+    #[test]
+    fn the_flatpak_runs_its_server_in_the_sandbox() {
+        let files = fake_prefix("flatpak");
+        let install = Install::Flatpak {
+            id: FLATPAK_ID.to_string(),
+            files: files.clone(),
+        };
+        assert_eq!(install.setting(), "io.github.wivrn.wivrn");
+        assert_eq!(install.to_string(), "the Flatpak io.github.wivrn.wivrn");
+        assert_eq!(
+            install.manifest().unwrap(),
+            files.join("share/openxr/1/openxr_wivrn.json")
+        );
+        let (program, args) = install.server_command();
+        assert_eq!(program, "flatpak");
+        assert_eq!(
+            args,
+            [
+                "run",
+                "--command=wivrn-server",
+                "io.github.wivrn.wivrn",
+                "--no-manage-active-runtime"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&files);
+    }
+
+    /// The live tests each start a server, and there is one bus name for it.
+    static LIVE: Mutex<()> = Mutex::new(());
+
     /// End-to-end against a real `wivrn-server` (skipped unless installed; run
     /// with `cargo test -p monadeck-core -- --ignored`). Starts the server the
     /// way the desktop does, waits for the bus name, reads a status snapshot,
@@ -352,6 +481,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_dbus_roundtrip() {
+        let _one_server = LIVE.lock().unwrap_or_else(|p| p.into_inner());
         let Some(bin) = detect_server() else {
             eprintln!("wivrn-server not installed; skipping");
             return;
@@ -392,5 +522,50 @@ mod tests {
         }
         assert!(exited, "server did not exit after Quit");
         assert!(!dbus_name_owned());
+    }
+    /// The Flatpak's server, started and stopped the way the desktop does
+    /// (skipped unless the Flatpak is installed; run with `--ignored`): its bus
+    /// name shows up outside the sandbox, and stopping the runner takes the
+    /// server with it even when it was never asked to quit.
+    #[test]
+    #[ignore]
+    fn live_flatpak_server_stops_with_the_runner() {
+        let _one_server = LIVE.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(install) = Install::from_setting(FLATPAK_ID) else {
+            eprintln!("WiVRn's Flatpak not installed; skipping");
+            return;
+        };
+        assert!(!dbus_name_owned(), "a WiVRn server is already running");
+        let manifest = install.manifest().expect("the Flatpak's OpenXR manifest");
+        eprintln!("{install}: {}", manifest.display());
+
+        let (program, mut args) = install.server_command();
+        args.push("--no-publish-service".to_string());
+        let mut runner = crate::cmd_runner::CmdRunner::new();
+        runner.start(&program, &args, &HashMap::new()).expect("flatpak run");
+        let wait_for = |up: bool| {
+            for _ in 0..100 {
+                if dbus_name_owned() == up {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            false
+        };
+        assert!(wait_for(true), "bus name never appeared: {:?}", runner.lines());
+        let st = status().expect("status");
+        assert!(!st.session_running);
+        assert!(socket_dir_is_shared(), "the socket isn't on this side of the sandbox");
+
+        // The hard way, as when the bus doesn't answer: no Quit first.
+        let started = std::time::Instant::now();
+        runner.terminate();
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(6), "stop took {took:?}");
+        assert!(wait_for(false), "the server outlived its launcher");
+    }
+
+    fn socket_dir_is_shared() -> bool {
+        ipc_socket_path().exists()
     }
 }

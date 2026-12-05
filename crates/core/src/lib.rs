@@ -18,6 +18,7 @@
 //! - [`survive_calibration`] — import SteamVR calibration into libsurvive (survive driver).
 //! - [`devices`] — live device list via libmonado (`auto_connect`).
 //! - [`wivrn`] — the WiVRn backend: detect the server, drive it over D-Bus.
+//! - [`flatpak`] — find, run and stop an app installed as a Flatpak (WiVRn's).
 //! - [`wivrn_usb`] — connect a headset to WiVRn through its USB cable (adb).
 //! - [`bindings`] — games' controller bindings, as xrizer reads and overrides them.
 //! - [`plugins`] — launch arbitrary apps by explicit path alongside the service.
@@ -35,6 +36,7 @@ pub mod desktop;
 pub mod desktop_layouts;
 pub mod devices;
 pub mod favorites;
+pub mod flatpak;
 pub mod floor_calibration;
 pub mod gamepad_profiles;
 pub mod gpu;

@@ -67,11 +67,11 @@
 
   {#if isWivrn}
     <div class="field">
-      <span class="lbl">wivrn-server</span>
+      <span class="lbl">WiVRn</span>
       <div class="row">
         <input
           value={app.config?.wivrn_path_or_id ?? ""}
-          placeholder="/usr/bin/wivrn-server (autodetected when empty)"
+          placeholder="Path or Flatpak app id (autodetected when empty)"
           onchange={(e) => {
             if (app.config) {
               app.config.wivrn_path_or_id = e.currentTarget.value || null;
@@ -83,8 +83,8 @@
       </div>
       <span class="note" class:bad={!app.service.available}>
         {app.service.available
-          ? "wivrn-server found. Pairing and server settings live in the WiVRn tab."
-          : "wivrn-server not found — install WiVRn from your distro (package \"wivrn\") or flathub (package \"io.github.wivrn.wivrn\") and it will be picked up automatically."}
+          ? "WiVRn found. Pairing and server settings live in the WiVRn tab."
+          : "WiVRn not found — install it from your distro (package \"wivrn\") or from Flathub and it will be picked up automatically."}
       </span>
     </div>
   {/if}
@@ -354,7 +354,8 @@
     font-size: 11px;
     color: hsl(var(--muted));
     font-family: ui-monospace, monospace;
-    word-break: break-all;
+    /* Long paths still break; sentences wrap between words. */
+    overflow-wrap: anywhere;
   }
   .note.bad {
     color: hsl(var(--danger));

@@ -18,8 +18,8 @@
   <div class="title">{isWivrn ? "WiVRn not found" : "No Monado runtime"}</div>
   <div class="desc">
     {#if isWivrn}
-      Monadeck couldn't find <code>wivrn-server</code> or <code>io.github.wivrn.wivrn</code>. Install WiVRn from your
-      distro, flathub, or point Settings at it (or switch back to Monado).
+      Monadeck couldn't find WiVRn. Install it from your distro or from Flathub,
+      or point Settings at it (or switch back to Monado).
     {:else}
       Monadeck couldn't find <code>monado-service</code>. Install the built-in build
       or point it at your own, both are in Settings.

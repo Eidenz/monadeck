@@ -82,6 +82,13 @@
     active = nextAfter("backend");
   }
 
+  // WiVRn as a Flatpak is named by its app id, not by a path.
+  const wivrnFlatpak = $derived(
+    isWivrn && app.config?.wivrn_path_or_id && !app.config.wivrn_path_or_id.startsWith("/")
+      ? app.config.wivrn_path_or_id
+      : "",
+  );
+
   // Where's the runtime: look again (WiVRn may have just been installed), or
   // point at a build / binary by hand.
   async function recheckRuntime() {
@@ -260,12 +267,16 @@
                   {:else if st.id === "runtime"}
                     {#if st.done}
                       <p class="desc">
-                        {isWivrn ? "wivrn-server" : "monado-service"} found{#if isWivrn ? app.config?.wivrn_path_or_id : app.config?.monado_prefix}
-                          in <code>{isWivrn ? app.config?.wivrn_path_or_id : app.config?.monado_prefix}</code>{/if}.
+                        {#if wivrnFlatpak}
+                          WiVRn's Flatpak found (<code>{wivrnFlatpak}</code>).
+                        {:else}
+                          {isWivrn ? "wivrn-server" : "monado-service"} found{#if isWivrn ? app.config?.wivrn_path_or_id : app.config?.monado_prefix}
+                            in <code>{isWivrn ? app.config?.wivrn_path_or_id : app.config?.monado_prefix}</code>{/if}.
+                        {/if}
                       </p>
                     {:else if isWivrn}
                       <p class="desc">
-                        Install WiVRn from your distribution (package <code>wivrn</code>) or from flathub (package <code>io.github.wivrn.wivrn</code>). Monadeck finds it on its own.
+                        Install WiVRn from your distribution (package <code>wivrn</code>) or from Flathub. Monadeck finds it on its own.
                       </p>
                       <div class="row">
                         <button class="btn primary" onclick={recheckRuntime}>Check again</button>

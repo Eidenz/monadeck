@@ -25,8 +25,10 @@ fn cleanup_and_exit(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         state.wivrn_watch.lock().unwrap().stop_watch();
         let was_running = state.runner.lock().unwrap().is_running();
-        let grace = commands::stop_grace(&state.config.lock().unwrap());
+        let cfg = state.config.lock().unwrap().clone();
+        let grace = commands::stop_grace(&cfg);
         state.monado.release();
+        commands::quit_wivrn(&state, &cfg);
         state.runner.lock().unwrap().terminate_within(grace);
         vr_audio::restore(&state);
         if was_running {
