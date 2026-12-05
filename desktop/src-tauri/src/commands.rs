@@ -20,6 +20,7 @@ use monadeck_core::steamvr;
 use monadeck_core::survive_calibration::{self, SurviveCalStatus};
 use monadeck_core::uevr;
 use monadeck_core::wivrn::{self, WivrnStatus};
+use monadeck_core::wivrn_usb::{self, UsbHeadset};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -790,6 +791,44 @@ pub async fn wivrn_set_config(json: String) -> CmdResult<()> {
     let text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         wivrn::set_json_configuration(&text).map_err(wivrn_err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn find_adb() -> CmdResult<std::path::PathBuf> {
+    wivrn_usb::find_adb().ok_or_else(|| {
+        "adb was not found. Connecting by USB needs the Android platform tools.".to_string()
+    })
+}
+
+/// The devices adb sees, with what stands between each and a USB connection.
+#[tauri::command]
+pub async fn wivrn_usb_headsets() -> CmdResult<Vec<UsbHeadset>> {
+    tauri::async_runtime::spawn_blocking(|| wivrn_usb::headsets(&find_adb()?))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Connect a plugged-in headset to the running server through its cable. While
+/// pairing is open its PIN goes along, so a new headset pairs on the way.
+#[tauri::command]
+pub async fn wivrn_usb_connect(serial: String) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let adb = find_adb()?;
+        let status = wivrn::status().ok_or("WiVRn isn't running: start it first.")?;
+        if status.headset_connected {
+            return Err("A headset is already connected.".to_string());
+        }
+        let pin = if status.pairing_enabled {
+            status.pin.as_str()
+        } else {
+            ""
+        };
+        let port = wivrn::json_configuration()
+            .map(|json| wivrn_usb::server_port(&json))
+            .unwrap_or(wivrn_usb::DEFAULT_PORT);
+        wivrn_usb::connect(&adb, &serial, pin, port)
     })
     .await
     .map_err(|e| e.to_string())?

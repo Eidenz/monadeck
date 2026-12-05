@@ -18,6 +18,7 @@
 //! - [`survive_calibration`] — import SteamVR calibration into libsurvive (survive driver).
 //! - [`devices`] — live device list via libmonado (`auto_connect`).
 //! - [`wivrn`] — the WiVRn backend: detect the server, drive it over D-Bus.
+//! - [`wivrn_usb`] — connect a headset to WiVRn through its USB cable (adb).
 //! - [`bindings`] — games' controller bindings, as xrizer reads and overrides them.
 //! - [`plugins`] — launch arbitrary apps by explicit path alongside the service.
 //! - [`config`] / [`paths`] — persisted settings and well-known file locations.
@@ -60,5 +61,6 @@ pub mod uevr;
 pub mod vr_games;
 pub mod watch;
 pub mod wivrn;
+pub mod wivrn_usb;
 
 pub use config::MonadeckConfig;

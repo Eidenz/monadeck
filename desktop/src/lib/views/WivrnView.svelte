@@ -10,8 +10,10 @@
     wivrnDisconnect,
     wivrnRevokeKey,
     wivrnRenameKey,
+    wivrnUsbConnect,
   } from "$lib/state.svelte";
   import { wivrnGetConfig, wivrnSetConfig } from "$lib/api";
+  import type { UsbHeadset } from "$lib/types";
   import Toggle from "$lib/components/Toggle.svelte";
   import LaunchOptions from "$lib/components/LaunchOptions.svelte";
 
@@ -19,6 +21,37 @@
   const up = $derived(status !== null);
   // Pairing (and config edits) are refused by the server while a session runs.
   const sessionUp = $derived(!!status?.session_running);
+
+  // --- Connect by USB -------------------------------------------------------
+  // The headset's cable instead of Wi-Fi: the server is reached through adb.
+  let usbBusy = $state(false);
+  let usbNote = $state("");
+  let usbFailed = $state(false);
+  // More than one headset is plugged in: which one?
+  let usbChoices = $state<UsbHeadset[]>([]);
+
+  async function connectUsb(serial?: string) {
+    usbBusy = true;
+    usbNote = "";
+    usbFailed = false;
+    const r = await wivrnUsbConnect(serial);
+    usbBusy = false;
+    usbChoices = r.kind === "choose" ? r.headsets : [];
+    if (r.kind === "opening") usbNote = `Opening WiVRn on ${r.headset.name}…`;
+    else if (r.kind === "choose") usbNote = "Several headsets are plugged in. Which one?";
+    else {
+      usbNote = r.message;
+      usbFailed = true;
+    }
+  }
+  // Nothing left to say once the headset is in, or the server is gone.
+  $effect(() => {
+    if (!up || status?.headset_connected) {
+      usbNote = "";
+      usbFailed = false;
+      usbChoices = [];
+    }
+  });
 
   // --- Paired headsets ------------------------------------------------------
   let renaming = $state<string | null>(null);
@@ -184,11 +217,29 @@
         </span>
         <button onclick={wivrnDisconnect}>Disconnect</button>
       {/if}
+      {#if up && !status?.headset_connected}
+        <button onclick={() => connectUsb()} disabled={usbBusy}>
+          {usbBusy ? "Connecting…" : "Connect by USB"}
+        </button>
+      {/if}
     </div>
+    {#if usbNote}
+      <span class={usbChoices.length ? "meta" : "install-ok"} class:bad={usbFailed}>{usbNote}</span>
+    {/if}
+    {#if usbChoices.length}
+      <div class="row">
+        {#each usbChoices as h (h.serial)}
+          <button onclick={() => connectUsb(h.serial)} disabled={usbBusy} title={h.serial}>
+            {h.name}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <span class="note">
       Open the WiVRn app on the headset and pick this PC. It connects over Wi-Fi
-      (the server advertises itself via Avahi) — a session starts the moment the
-      headset connects and the overlay/plugins launch with it.
+      (the server advertises itself via Avahi), or through the headset's cable with
+      Connect by USB — a session starts the moment the headset connects and the
+      overlay/plugins launch with it.
     </span>
   </div>
 

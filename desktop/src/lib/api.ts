@@ -9,6 +9,7 @@ import type {
   ServiceStatus,
   Snapshot,
   SurviveCalStatus,
+  UsbHeadset,
 } from "./types";
 
 export const appVersion = () => invoke<string>("app_version");
@@ -37,6 +38,10 @@ export const wivrnRenameKey = (publicKey: string, name: string) =>
 export const wivrnGetConfig = () => invoke<string>("wivrn_get_config");
 export const wivrnSetConfig = (json: string) =>
   invoke<void>("wivrn_set_config", { json });
+// WiVRn through the headset's USB cable (adb): what is plugged in, and connect.
+export const wivrnUsbHeadsets = () => invoke<UsbHeadset[]>("wivrn_usb_headsets");
+export const wivrnUsbConnect = (serial: string) =>
+  invoke<void>("wivrn_usb_connect", { serial });
 
 export const serviceStatus = () => invoke<ServiceStatus>("service_status");
 export const runtimeStatus = () => invoke<RuntimeStatus>("runtime_status");

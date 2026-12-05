@@ -13,6 +13,7 @@ import type {
   ServiceStatus,
   SurviveCalStatus,
   UevrStatus,
+  UsbHeadset,
 } from "./types";
 
 export const app = $state({
@@ -409,6 +410,47 @@ export async function wivrnDisconnect() {
     await api.wivrnDisconnect();
   } catch (e) {
     app.error = String(e);
+  } finally {
+    await refreshStatus();
+  }
+}
+
+// What "Connect by USB" came to: the WiVRn app was asked to open on a headset,
+// several are plugged in and one has to be picked, or it could not be done.
+export type UsbConnect =
+  | { kind: "opening"; headset: UsbHeadset }
+  | { kind: "choose"; headsets: UsbHeadset[] }
+  | { kind: "failed"; message: string };
+
+// Why nothing that is plugged in can be connected, most useful reason first.
+function usbProblem(found: UsbHeadset[]): string {
+  if (found.some((h) => h.state === "unauthorized"))
+    return "Allow USB debugging on the headset, then try again.";
+  const bare = found.find((h) => h.state === "no_app");
+  if (bare) return `The WiVRn app isn't installed on ${bare.name}.`;
+  if (found.length > 0) return "A device is plugged in, but adb can't reach it.";
+  return "No headset found on USB. The headset needs USB debugging turned on.";
+}
+
+// Connect a plugged-in headset through its cable: the one given, else the only
+// one that is ready. The connection itself shows in the status a moment later.
+export async function wivrnUsbConnect(serial?: string): Promise<UsbConnect> {
+  try {
+    const found = await api.wivrnUsbHeadsets();
+    const ready = found.filter((h) => h.state === "ready");
+    const target = serial
+      ? ready.find((h) => h.serial === serial)
+      : ready.length === 1
+        ? ready[0]
+        : undefined;
+    if (!target) {
+      if (!serial && ready.length > 1) return { kind: "choose", headsets: ready };
+      return { kind: "failed", message: usbProblem(found) };
+    }
+    await api.wivrnUsbConnect(target.serial);
+    return { kind: "opening", headset: target };
+  } catch (e) {
+    return { kind: "failed", message: String(e) };
   } finally {
     await refreshStatus();
   }
