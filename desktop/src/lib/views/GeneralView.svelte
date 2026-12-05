@@ -60,7 +60,7 @@
       {app.service.running
         ? "Stop the service to switch."
         : isWivrn
-          ? "Streams to a Quest/Pico-style headset over Wi-Fi via WiVRn's server. Device strip, apps and the overlay work the same."
+          ? "Streams to a Quest/Pico-style headset over Wi-Fi or its USB cable via WiVRn's server. Device strip, apps and the overlay work the same."
           : "Runs your Monado fork for a wired headset."}
     </span>
   </div>

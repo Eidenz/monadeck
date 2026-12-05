@@ -187,6 +187,16 @@ export interface WivrnStatus {
   supported_codecs: string[];
 }
 
+// A device adb sees, and what stands between it and a WiVRn USB connection:
+// nothing, the WiVRn app missing, USB debugging not allowed for this computer,
+// or adb not reaching it at all.
+export type UsbHeadsetState = "ready" | "no_app" | "unauthorized" | "unavailable";
+export interface UsbHeadset {
+  serial: string;
+  name: string; // "Oculus Quest 3"; the serial when the device can't be asked
+  state: UsbHeadsetState;
+}
+
 export interface ServiceStatus {
   backend: Backend;
   available: boolean; // the selected backend's service binary was found

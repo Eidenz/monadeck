@@ -24,6 +24,7 @@
     refreshImportOpenxr,
     start,
     stop,
+    wivrnUsbConnect,
   } from "$lib/state.svelte";
   import { eyetrackingStatus } from "$lib/api";
 
@@ -107,18 +108,49 @@
             ? "Now Playing"
             : "Ready",
   );
-  // Subline under the heading: the game, WiVRn's pairing PIN, or the headset's
-  // name once it's up (WiVRn's reported model, else the HMD device monado sees).
+  // WiVRn through the headset's cable: offered while the server waits for one.
+  // The settings page lists them when several are plugged in.
+  let usbBusy = $state(false);
+  let usbOpening = $state(false);
+  let usbOpeningTimer: ReturnType<typeof setTimeout> | undefined;
+  const canUsb = $derived(
+    isWivrn && app.service.running && !recovering && !!wivrn && !wivrn.headset_connected,
+  );
+  async function connectUsb() {
+    usbBusy = true;
+    app.error = "";
+    const r = await wivrnUsbConnect();
+    usbBusy = false;
+    if (r.kind === "opening") {
+      usbOpening = true;
+      clearTimeout(usbOpeningTimer);
+      usbOpeningTimer = setTimeout(() => (usbOpening = false), 20000);
+    } else {
+      app.error =
+        r.kind === "choose"
+          ? "Several headsets are plugged in: pick one in Settings › WiVRn."
+          : r.message;
+    }
+  }
+  $effect(() => {
+    if (!canUsb) usbOpening = false;
+  });
+
+  // Subline under the heading: the game, the headset app being opened over USB,
+  // WiVRn's pairing PIN, or the headset's name once it's up (WiVRn's reported
+  // model, else the HMD device monado sees).
   const subline = $derived(
     game
       ? game.name
-      : isWivrn && wivrn?.pairing_enabled && wivrn.pin
-        ? `Pairing PIN ${wivrn.pin}`
-        : isWivrn && wivrn?.session_running && wivrn.system_name
-          ? wivrn.system_name
-          : headsetReady
-            ? (headset?.name ?? "")
-            : "",
+      : usbOpening
+        ? "Opening WiVRn on the headset…"
+        : isWivrn && wivrn?.pairing_enabled && wivrn.pin
+          ? `Pairing PIN ${wivrn.pin}`
+          : isWivrn && wivrn?.session_running && wivrn.system_name
+            ? wivrn.system_name
+            : headsetReady
+              ? (headset?.name ?? "")
+              : "",
   );
   const canStart = $derived(
     app.service.available && !(isWivrn && app.service.external),
@@ -230,7 +262,19 @@
             {#if subline}<div class="game" title={subline}>{subline}</div>{/if}
           </div>
           {#if app.service.running || recovering}
-            <button class="pwr stop" onclick={stop} disabled={app.busy} title={recovering ? "Recovering from a display freeze · Stop keeps it stopped" : undefined}>Stop</button>
+            <div class="pwr-group">
+              {#if canUsb}
+                <button
+                  class="pwr usb"
+                  onclick={connectUsb}
+                  disabled={usbBusy || app.busy}
+                  title="Connect the plugged-in headset through its cable"
+                >
+                  {usbBusy ? "…" : "USB"}
+                </button>
+              {/if}
+              <button class="pwr stop" onclick={stop} disabled={app.busy} title={recovering ? "Recovering from a display freeze · Stop keeps it stopped" : undefined}>Stop</button>
+            </div>
           {:else}
             <button
               class="pwr start"
@@ -339,6 +383,17 @@
   .pwr.stop {
     background: hsl(var(--danger) / 0.9);
     color: white;
+  }
+  .pwr.usb {
+    background: hsl(var(--surface-2));
+    color: hsl(var(--foreground));
+    box-shadow: inset 0 0 0 1px hsl(var(--border));
+    padding: 5px 12px;
+  }
+  .pwr-group {
+    flex: none;
+    display: flex;
+    gap: 6px;
   }
   .pwr:disabled {
     opacity: 0.45;

@@ -178,6 +178,8 @@ pub fn run() {
             commands::wivrn_rename_key,
             commands::wivrn_get_config,
             commands::wivrn_set_config,
+            commands::wivrn_usb_headsets,
+            commands::wivrn_usb_connect,
             commands::service_status,
             commands::runtime_status,
             commands::capabilities_status,
