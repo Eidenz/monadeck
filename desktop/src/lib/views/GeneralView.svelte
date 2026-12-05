@@ -18,10 +18,10 @@
     await saveConfig();
   }
 
-  async function browse(field: "monado_prefix" | "xrizer_path" | "wivrn_server_path") {
+  async function browse(field: "monado_prefix" | "xrizer_path" | "wivrn_path_or_id") {
     if (!app.config) return;
     const picked = await open({
-      directory: field !== "wivrn_server_path",
+      directory: field !== "wivrn_path_or_id",
       multiple: false,
     });
     if (typeof picked === "string") {
@@ -70,21 +70,21 @@
       <span class="lbl">wivrn-server</span>
       <div class="row">
         <input
-          value={app.config?.wivrn_server_path ?? ""}
+          value={app.config?.wivrn_path_or_id ?? ""}
           placeholder="/usr/bin/wivrn-server (autodetected when empty)"
           onchange={(e) => {
             if (app.config) {
-              app.config.wivrn_server_path = e.currentTarget.value || null;
+              app.config.wivrn_path_or_id = e.currentTarget.value || null;
               saveConfig();
             }
           }}
         />
-        <button onclick={() => browse("wivrn_server_path")}>Browse…</button>
+        <button onclick={() => browse("wivrn_path_or_id")}>Browse…</button>
       </div>
       <span class="note" class:bad={!app.service.available}>
         {app.service.available
           ? "wivrn-server found. Pairing and server settings live in the WiVRn tab."
-          : "wivrn-server not found — install WiVRn from your distro (package \"wivrn\") and it will be picked up automatically."}
+          : "wivrn-server not found — install WiVRn from your distro (package \"wivrn\") or flathub (package \"io.github.wivrn.wivrn\") and it will be picked up automatically."}
       </span>
     </div>
   {/if}
