@@ -364,11 +364,16 @@ fn run() -> Result<()> {
     let system_name = xr_instance.system_properties(system).map(|p| p.system_name).unwrap_or_default();
     log::info!("OpenXR system: {system_name}");
     let _reqs = xr_instance.graphics_requirements::<xr::Vulkan>(system)?;
-    let blend_mode = xr_instance
-        .enumerate_environment_blend_modes(system, xr::ViewConfigurationType::PRIMARY_STEREO)?
-        .first()
+    // Don't trust enumeration order: OPAQUE first would black out AR passthrough.
+    let modes = xr_instance.enumerate_environment_blend_modes(system, xr::ViewConfigurationType::PRIMARY_STEREO)?;
+    let blend_mode = modes
+        .iter()
         .copied()
+        .find(|m| *m == xr::EnvironmentBlendMode::ALPHA_BLEND)
+        .or_else(|| modes.iter().copied().find(|m| *m == xr::EnvironmentBlendMode::ADDITIVE))
+        .or_else(|| modes.first().copied())
         .unwrap_or(xr::EnvironmentBlendMode::OPAQUE);
+    log::info!("Environment blend mode: {blend_mode:?}");
 
     // --- Vulkan via XR ------------------------------------------------------
     let vk_entry = unsafe { ash::Entry::load() }?;
