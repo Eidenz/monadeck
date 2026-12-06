@@ -182,13 +182,19 @@ pub async fn eyetracking_stop(state: State<'_, AppState>) -> Result<(), String> 
 
 /// Download the latest go-bsb-cams binary and point the config at it.
 #[tauri::command]
-pub async fn install_bsbcams_cmd(state: State<'_, AppState>) -> Result<Installed, String> {
+pub async fn install_bsbcams_cmd(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Installed, String> {
     let st = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<Installed, String> {
         let installed = install_bsbcams().map_err(|e| e.to_string())?;
-        let mut cfg = st.config.lock().unwrap();
-        cfg.bsb_cams_path = Some(PathBuf::from(&installed.path));
-        cfg.save().map_err(|e| e.to_string())?;
+        {
+            let mut cfg = st.config.lock().unwrap();
+            cfg.bsb_cams_path = Some(PathBuf::from(&installed.path));
+            cfg.save().map_err(|e| e.to_string())?;
+        }
+        crate::commands::config_changed(&app, "");
         Ok(installed)
     })
     .await
@@ -206,17 +212,25 @@ pub async fn install_bsbcams_rule() -> Result<(), String> {
 /// Point the config at a user-provided go-bsb-cams binary (empty clears it back
 /// to autodetect).
 #[tauri::command]
-pub async fn set_bsbcams_path(state: State<'_, AppState>, path: String) -> Result<(), String> {
+pub async fn set_bsbcams_path(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
     let st = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let mut cfg = st.config.lock().unwrap();
-        let trimmed = path.trim();
-        cfg.bsb_cams_path = if trimmed.is_empty() {
-            None
-        } else {
-            Some(PathBuf::from(trimmed))
-        };
-        cfg.save().map_err(|e| e.to_string())
+        {
+            let mut cfg = st.config.lock().unwrap();
+            let trimmed = path.trim();
+            cfg.bsb_cams_path = if trimmed.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(trimmed))
+            };
+            cfg.save().map_err(|e| e.to_string())?;
+        }
+        crate::commands::config_changed(&app, "");
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
