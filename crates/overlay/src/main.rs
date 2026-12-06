@@ -364,15 +364,8 @@ fn run() -> Result<()> {
     let system_name = xr_instance.system_properties(system).map(|p| p.system_name).unwrap_or_default();
     log::info!("OpenXR system: {system_name}");
     let _reqs = xr_instance.graphics_requirements::<xr::Vulkan>(system)?;
-    // Don't trust enumeration order: OPAQUE first would black out AR passthrough.
     let modes = xr_instance.enumerate_environment_blend_modes(system, xr::ViewConfigurationType::PRIMARY_STEREO)?;
-    let blend_mode = modes
-        .iter()
-        .copied()
-        .find(|m| *m == xr::EnvironmentBlendMode::ALPHA_BLEND)
-        .or_else(|| modes.iter().copied().find(|m| *m == xr::EnvironmentBlendMode::ADDITIVE))
-        .or_else(|| modes.first().copied())
-        .unwrap_or(xr::EnvironmentBlendMode::OPAQUE);
+    let blend_mode = overlay_blend_mode(&modes);
     log::info!("Environment blend mode: {blend_mode:?}");
 
     // --- Vulkan via XR ------------------------------------------------------
@@ -3669,6 +3662,25 @@ fn run() -> Result<()> {
 /// `SCREEN_LASER_FADE` seconds, so it shows where you landed without covering
 /// the desktop. Leaving (or switching screens) resets the fade.
 const SCREEN_LASER_FADE: f32 = 2.0;
+/// The blend mode an overlay submits its frames with: the see-through one when
+/// the headset has it, whatever the order the runtime lists them in.
+///
+/// It says what is behind *everything*, and the runtime settles it across the
+/// apps on screen. Monado goes by the app at the bottom, so ours counts only
+/// while no game runs. WiVRn's goes opaque as soon as one visible app asks for
+/// opaque, the overlay included, hidden dashboard or not: an AR app then loses
+/// its passthrough to a black background. A VR game still gets its opaque,
+/// since it asks for it itself.
+fn overlay_blend_mode(modes: &[xr::EnvironmentBlendMode]) -> xr::EnvironmentBlendMode {
+    modes
+        .iter()
+        .copied()
+        .find(|m| *m == xr::EnvironmentBlendMode::ALPHA_BLEND)
+        .or_else(|| modes.iter().copied().find(|m| *m == xr::EnvironmentBlendMode::ADDITIVE))
+        .or_else(|| modes.first().copied())
+        .unwrap_or(xr::EnvironmentBlendMode::OPAQUE)
+}
+
 fn screen_laser_alpha(screen: Option<usize>, since: &mut Option<(usize, Instant)>) -> f32 {
     match screen {
         None => {
@@ -4184,5 +4196,24 @@ unsafe fn create_overlay_session(
         Ok(out)
     } else {
         Err(r)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xr::EnvironmentBlendMode as Mode;
+
+    #[test]
+    fn the_overlay_asks_for_see_through_where_the_headset_has_it() {
+        // WiVRn with passthrough lists opaque first.
+        assert_eq!(overlay_blend_mode(&[Mode::OPAQUE, Mode::ALPHA_BLEND]), Mode::ALPHA_BLEND);
+        assert_eq!(overlay_blend_mode(&[Mode::ALPHA_BLEND, Mode::OPAQUE]), Mode::ALPHA_BLEND);
+        // See-through glasses.
+        assert_eq!(overlay_blend_mode(&[Mode::ADDITIVE]), Mode::ADDITIVE);
+        // A wired headset: nothing changes.
+        assert_eq!(overlay_blend_mode(&[Mode::OPAQUE]), Mode::OPAQUE);
+        assert_eq!(overlay_blend_mode(&[]), Mode::OPAQUE);
     }
 }
