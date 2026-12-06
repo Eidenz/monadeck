@@ -1,5 +1,7 @@
 // Central reactive app state (Svelte 5 runes) + refresh helpers. Components read
 // `app.*`; the page drives a poll loop that calls the refresh functions.
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "./api";
 import type {
   CapStatus,
@@ -98,7 +100,25 @@ export function dismissFreeze() {
   app.freeze = null;
 }
 
+// Take the stored config whenever it changes, from another window or from
+// the back end itself. Each window keeps its own copy and saves it back whole,
+// so a copy that missed a change would show what was there before, and undo
+// the change with its next save: the Settings window, loaded at launch, kept
+// Monado after the welcome had picked WiVRn. Our own saves are skipped, the
+// copy here is already the one stored.
+let watchingConfig = false;
+async function watchConfig() {
+  if (watchingConfig) return;
+  watchingConfig = true;
+  const me = getCurrentWindow().label;
+  await listen<string>("monadeck:config", (e) => {
+    if (e.payload !== me) refreshConfig();
+  });
+}
+
 export async function loadInitial() {
+  // Listening first: a change between the read below and then isn't missed.
+  await watchConfig().catch(() => {});
   app.version = await api.appVersion();
   app.config = await api.getConfig();
   // First-run convenience: autodetect the monado prefix and xrizer dir if unset.

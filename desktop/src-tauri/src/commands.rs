@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -80,7 +80,11 @@ pub fn get_config(state: State<AppState>) -> MonadeckConfig {
 }
 
 #[tauri::command]
-pub fn set_config(state: State<AppState>, mut config: MonadeckConfig) -> CmdResult<()> {
+pub fn set_config(
+    window: tauri::WebviewWindow,
+    state: State<AppState>,
+    mut config: MonadeckConfig,
+) -> CmdResult<()> {
     let previous = state.config.lock().unwrap().backend;
     // The welcome shows once: a window still holding the config from before it
     // finished mustn't bring it back.
@@ -95,12 +99,26 @@ pub fn set_config(state: State<AppState>, mut config: MonadeckConfig) -> CmdResu
         old.vr_audio_targets() != config.vr_audio_targets()
     };
     *state.config.lock().unwrap() = config;
+    config_changed(window.app_handle(), window.label());
     // A device picked while VR runs takes over right away.
     if audio_changed && state.runner.lock().unwrap().is_running() {
         crate::vr_audio::start(&state);
     }
     Ok(())
 }
+
+/// Tell every window the stored config changed, and which one changed it
+/// (empty: none of them, the change was made here). Each keeps its own copy and
+/// saves it back whole: one that missed a change would show what was there
+/// before, and undo the change with its next save. The Settings window, loaded
+/// at launch, did that to the runtime picked in the welcome.
+pub(crate) fn config_changed(app: &tauri::AppHandle, by: &str) {
+    if let Err(e) = app.emit(CONFIG_CHANGED, by) {
+        log::warn!("config change not announced: {e}");
+    }
+}
+
+const CONFIG_CHANGED: &str = "monadeck:config";
 
 /// The welcome is done (finished or skipped): it never shows again, and the
 /// deck takes over from its window.
@@ -111,6 +129,7 @@ pub fn finish_welcome(app: tauri::AppHandle, state: State<AppState>) -> CmdResul
         config.setup_seen = true;
         config.save().map_err(|e| e.to_string())?;
     }
+    config_changed(&app, "");
     if let Some(deck) = app.get_webview_window("main") {
         let _ = deck.show();
         let _ = deck.set_focus();
@@ -935,13 +954,19 @@ pub async fn run_survive_calibration(state: State<'_, AppState>) -> CmdResult<()
 /// Download + install the latest portable Monado fork build from GitHub Releases,
 /// then point the config's prefix at it. Blocking (network + extract).
 #[tauri::command]
-pub async fn install_builtin_monado(state: State<'_, AppState>) -> CmdResult<Installed> {
+pub async fn install_builtin_monado(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<Installed> {
     let st = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Installed> {
         let installed = installer::install_monado().map_err(|e| e.to_string())?;
-        let mut cfg = st.config.lock().unwrap();
-        cfg.monado_prefix = PathBuf::from(&installed.path);
-        cfg.save().map_err(|e| e.to_string())?;
+        {
+            let mut cfg = st.config.lock().unwrap();
+            cfg.monado_prefix = PathBuf::from(&installed.path);
+            cfg.save().map_err(|e| e.to_string())?;
+        }
+        config_changed(&app, "");
         Ok(installed)
     })
     .await
@@ -984,14 +1009,20 @@ pub fn open_url(url: String) -> CmdResult<()> {
 /// Download + install the latest xrizer release and register it as the OpenVR
 /// runtime in config (path + ovr_runtime). Blocking (network + extract).
 #[tauri::command]
-pub async fn install_builtin_xrizer(state: State<'_, AppState>) -> CmdResult<Installed> {
+pub async fn install_builtin_xrizer(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<Installed> {
     let st = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Installed> {
         let installed = installer::install_xrizer().map_err(|e| e.to_string())?;
-        let mut cfg = st.config.lock().unwrap();
-        cfg.xrizer_path = Some(PathBuf::from(&installed.path));
-        cfg.ovr_runtime = OvrRuntime::Xrizer;
-        cfg.save().map_err(|e| e.to_string())?;
+        {
+            let mut cfg = st.config.lock().unwrap();
+            cfg.xrizer_path = Some(PathBuf::from(&installed.path));
+            cfg.ovr_runtime = OvrRuntime::Xrizer;
+            cfg.save().map_err(|e| e.to_string())?;
+        }
+        config_changed(&app, "");
         Ok(installed)
     })
     .await
