@@ -55,11 +55,37 @@ pub fn pose_invert(a: &xr::Posef) -> xr::Posef {
 pub fn locate_pose(aim: &xr::Space, base: &xr::Space, time: xr::Time) -> Option<xr::Posef> {
     let loc = aim.locate(base, time).ok()?;
     let need = xr::SpaceLocationFlags::POSITION_VALID | xr::SpaceLocationFlags::ORIENTATION_VALID;
-    if loc.location_flags.contains(need) {
-        Some(loc.pose)
-    } else {
-        None
+    if !loc.location_flags.contains(need) {
+        return None;
     }
+    let q = loc.pose.orientation;
+    let len = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt();
+    if (len - 1.0).abs() > 0.01 && !UNSOUND_SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        log::warn!("xr: a pose called valid came with a rotation of length {len:.3}, not 1 (said once)");
+    }
+    sound_pose(loc.pose)
+}
+
+static UNSOUND_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A pose a runtime calls valid, made safe to use: its rotation brought to
+/// unit length. None when a number isn't one, or there is no rotation to speak
+/// of.
+///
+/// The maths here takes a rotation for a unit quaternion. Any other length
+/// stretches and flattens whatever is placed with it, a model most visibly:
+/// WiVRn's body-tracking trackers came that way, and SteamVR's tracker model
+/// drew as flat shards.
+pub fn sound_pose(p: xr::Posef) -> Option<xr::Posef> {
+    let (q, t) = (p.orientation, p.position);
+    let len = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).sqrt();
+    if !len.is_finite() || len < 1e-3 || ![t.x, t.y, t.z].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    Some(xr::Posef {
+        orientation: xr::Quaternionf { x: q.x / len, y: q.y / len, z: q.z / len, w: q.w / len },
+        position: t,
+    })
 }
 
 /// Raycast a controller aim pose onto a quad; returns (u, v, distance) on hit,
@@ -408,5 +434,29 @@ mod tests {
         // Picking up a level panel isn't a snap.
         s.start(&panel(20.0, 0.0));
         assert_eq!(s.apply(panel(20.0, 0.5)).1, false);
+    }
+
+    #[test]
+    fn a_pose_is_only_used_with_a_unit_rotation() {
+        let at = xr::Vector3f { x: 0.2, y: 1.1, z: -0.4 };
+        let q = |x: f32, y: f32, z: f32, w: f32| xr::Posef { orientation: xr::Quaternionf { x, y, z, w }, position: at };
+        // A unit one comes back as it was.
+        let unit = sound_pose(q(0.0, 0.6, 0.0, 0.8)).unwrap();
+        assert!((unit.orientation.y - 0.6).abs() < 1e-6 && (unit.orientation.w - 0.8).abs() < 1e-6);
+        // Any other length is taken for its direction: the same turn, and a
+        // point turned by it keeps its distance (0.7 long would flatten it).
+        for scale in [0.5f32, 0.7, 2.0, 3.2] {
+            let p = sound_pose(q(0.0, 0.6 * scale, 0.0, 0.8 * scale)).unwrap();
+            let o = p.orientation;
+            assert!((o.y - 0.6).abs() < 1e-5 && (o.w - 0.8).abs() < 1e-5, "scale {scale}");
+            let v = quat_rotate([o.x, o.y, o.z, o.w], [0.1, 0.0, 0.0]);
+            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            assert!((len - 0.1).abs() < 1e-6, "scale {scale}: {len}");
+            assert_eq!(p.position.y, 1.1);
+        }
+        // No rotation at all, or numbers that aren't: no pose.
+        assert!(sound_pose(q(0.0, 0.0, 0.0, 0.0)).is_none());
+        assert!(sound_pose(q(f32::NAN, 0.0, 0.0, 1.0)).is_none());
+        assert!(sound_pose(xr::Posef { orientation: xr::Quaternionf { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, position: xr::Vector3f { x: f32::INFINITY, y: 0.0, z: 0.0 } }).is_none());
     }
 }

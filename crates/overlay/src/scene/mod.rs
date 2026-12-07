@@ -437,7 +437,8 @@ impl Scene {
             out.push(Draw {
                 mesh: &self.sphere,
                 texture: None,
-                model: math::from_trs(math::pos(&j.pose), math::quat(&j.pose), [r, r, r]),
+                // A ball looks the same whichever way its joint is turned.
+                model: math::from_trs(math::pos(&j.pose), [0.0, 0.0, 0.0, 1.0], [r, r, r]),
                 tint: HAND_TINT,
                 alpha: 0.9,
                 mode: Mode::Tint,
