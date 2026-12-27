@@ -2,10 +2,12 @@
   import { app } from "$lib/state.svelte";
   import WindowControls from "./WindowControls.svelte";
   import BurgerMenu from "./BurgerMenu.svelte";
+
+  let { menuBottom = $bindable(0) }: { menuBottom?: number } = $props();
 </script>
 
 <header class="bar" data-tauri-drag-region>
-  <BurgerMenu />
+  <BurgerMenu bind:bottom={menuBottom} />
   <div class="brand" data-tauri-drag-region>
     <span class="name">Monadeck</span>
     {#if app.version}<span class="ver">{app.version}</span>{/if}

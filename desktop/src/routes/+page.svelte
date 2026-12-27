@@ -179,6 +179,7 @@
   const WIN_MIN_H = 140;
   let contentH = $state(0); // measured deck (+ error) height
   let toastSlotH = $state(0); // measured notice card height
+  let menuBottom = $state(0); // how far down the open burger menu reaches
   const toastH = $derived(
     showToast ||
       showCrash ||
@@ -216,7 +217,7 @@
   }
 
   $effect(() => {
-    if (contentH > 0) requestResize(contentH + toastH);
+    if (contentH > 0) requestResize(Math.max(contentH + toastH, menuBottom));
   });
 
   onMount(() => {
@@ -254,7 +255,7 @@
 <div class="deck-window">
   <div class="content" bind:clientHeight={contentH}>
     <div class="deck">
-      <TitleBar />
+      <TitleBar bind:menuBottom />
       <div class="body">
         <div class="status-row">
           <div class="heading-wrap">
