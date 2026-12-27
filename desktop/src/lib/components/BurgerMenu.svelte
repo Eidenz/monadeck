@@ -3,7 +3,21 @@
   import { beyondPresent } from "$lib/api";
   import { app } from "$lib/state.svelte";
 
+  // How far down the open menu reaches (shadow included), 0 while it's closed.
+  // The deck window is only as tall as its content and clips anything past it,
+  // so the page grows it to this.
+  let { bottom = $bindable(0) }: { bottom?: number } = $props();
+
+  // Reach of the menu's box-shadow below it (offset + blur).
+  const SHADOW = 42;
+
   let open = $state(false);
+  let menuEl = $state<HTMLElement>();
+  let menuH = $state(0);
+  $effect(() => {
+    bottom = open && menuEl && menuH ? menuEl.getBoundingClientRect().bottom + SHADOW : 0;
+  });
+
   // Only Beyond owners get the eye-tracking entry. Re-checked each time the menu
   // opens, so plugging the headset in mid-session doesn't need a restart.
   let hasBeyond = $state(false);
@@ -43,6 +57,10 @@
   }
 </script>
 
+<!-- The window is larger while the menu is open: don't leave it that way over
+     whatever the user moved on to. -->
+<svelte:window onblur={() => (open = false)} />
+
 <div class="burger">
   <button
     class="trigger state-layer"
@@ -57,7 +75,7 @@
 
   {#if open}
     <button class="scrim" aria-label="Close menu" onclick={() => (open = false)}></button>
-    <div class="menu" role="menu">
+    <div class="menu" role="menu" bind:this={menuEl} bind:offsetHeight={menuH}>
       {#each items as it (it.label)}
         <button class="item state-layer" role="menuitem" onclick={() => pick(it.run)}>
           {it.label}
@@ -114,6 +132,7 @@
     color: hsl(var(--foreground));
     padding: 8px 10px;
     font-size: 13px;
+    white-space: nowrap;
     border-radius: var(--radius-s);
   }
 </style>

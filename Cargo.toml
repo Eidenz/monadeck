@@ -7,7 +7,7 @@ members = ["crates/core", "crates/overlay"]
 exclude = ["desktop"]
 
 [workspace.package]
-version = "2.2.4"
+version = "2.2.5"
 edition = "2021"
 license = "MIT"
 authors = ["Eidenz"]

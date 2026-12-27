@@ -25,8 +25,13 @@ pub fn from_trs(p: [f32; 3], q: [f32; 4], s: [f32; 3]) -> Mat4 {
     [x[0], x[1], x[2], 0.0, y[0], y[1], y[2], 0.0, z[0], z[1], z[2], 0.0, p[0], p[1], p[2], 1.0]
 }
 
+/// A pose's matrix. Its rotation is brought to unit length first: any other
+/// stretches and flattens what is drawn with it (none at all draws unturned).
 pub fn from_pose(p: &xr::Posef) -> Mat4 {
-    from_trs(pos(p), quat(p), [1.0; 3])
+    let q = quat(p);
+    let len = q.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let q = if len.is_finite() && len > 1e-3 { q.map(|x| x / len) } else { [0.0, 0.0, 0.0, 1.0] };
+    from_trs(pos(p), q, [1.0; 3])
 }
 
 /// The view matrix of an eye at `p`: the inverse of its pose.
@@ -130,5 +135,19 @@ mod tests {
         // Depth 0 at the near plane, 1 at the far one.
         assert!(ndc([0.0, 0.0, -0.05])[2].abs() < 1e-4);
         assert!((ndc([0.0, 0.0, -100.0])[2] - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_model_keeps_its_shape_whatever_the_length_of_its_rotation() {
+        let turn = [0.0, 0.6, 0.0, 0.8];
+        let unit = from_pose(&pose([0.2, 1.0, -0.4], turn));
+        for scale in [0.5f32, 0.7, 2.0] {
+            let m = from_pose(&pose([0.2, 1.0, -0.4], turn.map(|x| x * scale)));
+            for (a, b) in m.iter().zip(unit) {
+                assert!((a - b).abs() < 1e-5, "scale {scale}: {m:?}");
+            }
+        }
+        // No rotation: where it is, unturned.
+        assert_eq!(from_pose(&pose([0.2, 1.0, -0.4], [0.0; 4])), from_trs([0.2, 1.0, -0.4], [0.0, 0.0, 0.0, 1.0], [1.0; 3]));
     }
 }

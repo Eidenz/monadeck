@@ -1,6 +1,6 @@
 {
   "name": "monadeck-desktop",
-  "version": "2.2.4",
+  "version": "2.2.5",
   "description": "Monadeck — SteamVR-style launcher for a Monado fork",
   "type": "module",
   "scripts": {
