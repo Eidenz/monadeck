@@ -8,8 +8,11 @@
     installBsbcams,
     installBsbcamsRule,
     setBsbcamsPath,
+    openUrl,
   } from "$lib/api";
   import type { EyeStatus } from "$lib/types";
+
+  const LEGENDEYE_URL = "https://github.com/Encapsulation/LegendEye/blob/main/docs/LINUX.md";
 
   let status = $state<EyeStatus | null>(null);
   let busy = $state<string | null>(null);
@@ -62,9 +65,26 @@
 
 <section class="view">
   <h2>Beyond eye tracking</h2>
+
+  <div class="card deprecated">
+    <div class="row">
+      <div class="grow">
+        <div class="row-title">Deprecated in favor of LegendEye</div>
+        <div class="row-sub">
+          LegendEye is a separate app with better eye tracking for the Beyond 2e.
+          The go-bsb-cams option below still works, but it's no longer supported.
+          Only one of them can use the cameras at a time.
+        </div>
+      </div>
+      <button class="btn primary" onclick={() => openUrl(LEGENDEYE_URL).catch((e) => (error = String(e)))}>
+        Get LegendEye
+      </button>
+    </div>
+  </div>
+
   <p class="lead">
     Runs the Beyond's eye-camera server (go-bsb-cams) so you don't need a terminal
-    open for it. Point Babballonia / VRCFT at the stream below.
+    open for it. Point Baballonia / VRCFT at the stream below.
   </p>
 
   {#if status && !status.present}
@@ -161,6 +181,15 @@
     color: hsl(var(--warn));
     font-size: 12.5px;
   }
+  .card.deprecated {
+    border-color: hsl(var(--warn) / 0.6);
+  }
+  .card.deprecated .row-title {
+    color: hsl(var(--warn));
+  }
+  .card.deprecated .row-sub {
+    line-height: 1.5;
+  }
   .card.err {
     border-color: hsl(var(--danger) / 0.6);
     color: hsl(var(--danger));
@@ -250,6 +279,7 @@
     color: hsl(var(--primary-fg));
     border-color: transparent;
     min-width: 92px;
+    flex: none;
     font-weight: 600;
   }
   .btn.primary.stop {
