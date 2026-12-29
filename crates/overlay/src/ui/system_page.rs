@@ -6,6 +6,7 @@ use egui_phosphor::regular as icon;
 use super::kit::*;
 use super::{LibState, SystemTab};
 use crate::gfx::theme;
+use crate::monado::EstimationState;
 
 const FAV_GOLD: Color32 = Color32::from_rgb(255, 200, 70);
 const RUNNING_GREEN: Color32 = Color32::from_rgb(90, 220, 120);
@@ -324,6 +325,30 @@ fn fmt_deg(v: f32) -> String {
 
 // --- Monado -----------------------------------------------------------------------------
 
+/// One line on what the estimation is up to.
+fn estimation_status(trackers: &[EstimationState]) -> String {
+    let count = |s: EstimationState| trackers.iter().filter(|t| **t == s).count();
+    let (hidden, holding) = (count(EstimationState::Estimating), count(EstimationState::Holding));
+    let (ready, learning) = (count(EstimationState::Ready), count(EstimationState::Learning));
+    if trackers.is_empty() {
+        return "No body trackers".into();
+    }
+    let mut parts = Vec::new();
+    if hidden > 0 {
+        parts.push(format!("{hidden} estimated right now"));
+    }
+    if holding > 0 {
+        parts.push(format!("{holding} hidden and frozen"));
+    }
+    if ready > 0 {
+        parts.push(format!("{ready} ready"));
+    }
+    if learning > 0 {
+        parts.push(format!("{learning} still learning how you move"));
+    }
+    parts.join(" · ")
+}
+
 fn monado(ui: &mut egui::Ui, st: &mut LibState) {
     if let Some(hold) = st.hold_pose {
         group(ui, "When a controller switches off");
@@ -335,6 +360,26 @@ fn monado(ui: &mut egui::Ui, st: &mut LibState) {
                 }
             });
             note(ui, icon::INFO, "Remembered across Monado restarts · also a watch button, and OSC /monadeck/letgo");
+        });
+    }
+
+    if let Some(est) = st.estimation.clone() {
+        group(ui, "When a body tracker is hidden");
+        card(ui, |ui| {
+            row(ui, "Hidden trackers", "Freeze: they stay where they were · Estimate: they keep following your body", 250.0, |ui| {
+                if let Some(i) = segmented(ui, &["Freeze", "Estimate"], est.enabled as usize) {
+                    st.estimation_request = Some(i == 1);
+                    st.sound_tab = true;
+                }
+            });
+            if est.enabled {
+                note(ui, icon::INFO, &estimation_status(&est.trackers));
+            }
+            let mut recording = est.recording;
+            if switch_row(ui, "Record a session", "Saves how your trackers move to a file", &mut recording) {
+                st.recording_request = Some(recording);
+                st.sound_tab = true;
+            }
         });
     }
 

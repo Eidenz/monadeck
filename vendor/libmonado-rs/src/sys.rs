@@ -305,6 +305,27 @@ pub struct MonadoApi {
 	mnd_root_get_hold_pose_when_off:
 		Option<unsafe extern "C" fn(root: MndRootPtr, out_hold: *mut bool) -> MndResult>,
 
+	// === API version 1.12 (Monadeck/Monado fork) ===
+	/// Whether body trackers no base station can see are estimated instead of
+	/// freezing in place.
+	mnd_root_set_tracker_estimation:
+		Option<unsafe extern "C" fn(root: MndRootPtr, enabled: bool) -> MndResult>,
+	mnd_root_get_tracker_estimation:
+		Option<unsafe extern "C" fn(root: MndRootPtr, out_enabled: *mut bool) -> MndResult>,
+	/// Whether tracker data is being recorded to a file.
+	mnd_root_set_tracker_recording:
+		Option<unsafe extern "C" fn(root: MndRootPtr, recording: bool) -> MndResult>,
+	mnd_root_get_tracker_recording:
+		Option<unsafe extern "C" fn(root: MndRootPtr, out_recording: *mut bool) -> MndResult>,
+	/// What the estimation does for a device, see `EstimationState`.
+	mnd_root_get_device_estimation_state: Option<
+		unsafe extern "C" fn(
+			root: MndRootPtr,
+			device_index: u32,
+			out_state: *mut u32,
+		) -> MndResult,
+	>,
+
 	// === API version 1.10 (Monadeck/Monado fork) ===
 	/// Where a device is right now: its first pose input in its tracking
 	/// origin's space (before any offset), and whether that pose is tracked.

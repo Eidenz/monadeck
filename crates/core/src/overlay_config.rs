@@ -196,6 +196,9 @@ pub struct OverlayConfig {
     /// Monado fork's default) or it's reported off so apps can take over.
     /// Applied to the service whenever it comes up (fork libmonado 1.9).
     pub hold_pose_when_off: bool,
+    /// Body trackers no base station can see are estimated instead of freezing
+    /// in place. Applied like the above (fork libmonado 1.12).
+    pub estimate_hidden_trackers: bool,
 }
 
 impl Default for OverlayConfig {
@@ -288,6 +291,7 @@ impl Default for OverlayConfig {
             osc_enabled: false,
             osc_port: 9001,
             hold_pose_when_off: true,
+            estimate_hidden_trackers: false,
         }
     }
 }

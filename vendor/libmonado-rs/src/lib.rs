@@ -63,6 +63,21 @@ pub struct TrackingState {
 	pub tracking: bool,
 }
 
+/// What the fork's estimation of hidden body trackers does for a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstimationState {
+	/// Off, or not a body tracker.
+	None,
+	/// Tracked, but not enough seen yet to stand in for it.
+	Learning,
+	/// Tracked, estimated as soon as it is hidden.
+	Ready,
+	/// Hidden, its position is estimated.
+	Estimating,
+	/// Hidden, with nothing to go by.
+	Holding,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum DeviceRole {
 	Head,
@@ -276,6 +291,54 @@ impl Monado {
 				.to_result()?;
 		}
 		Ok(hold)
+	}
+
+	/// Whether the loaded libmonado.so can estimate hidden body trackers (the
+	/// fork's API 1.12). Stock Monado returns false.
+	pub fn supports_tracker_estimation(&self) -> bool {
+		self.api.has_mnd_root_set_tracker_estimation()
+	}
+
+	/// Estimate body trackers while no base station sees them (off by default).
+	pub fn set_tracker_estimation(&self, enabled: bool) -> Result<(), MndResult> {
+		unsafe {
+			self.api
+				.mnd_root_set_tracker_estimation(self.root, enabled)
+				.ok_or(MndResult::ErrorInvalidVersion)?
+				.to_result()
+		}
+	}
+
+	pub fn tracker_estimation(&self) -> Result<bool, MndResult> {
+		let mut enabled = false;
+		unsafe {
+			self.api
+				.mnd_root_get_tracker_estimation(self.root, &mut enabled)
+				.ok_or(MndResult::ErrorInvalidVersion)?
+				.to_result()?;
+		}
+		Ok(enabled)
+	}
+
+	/// Record what the trackers report to a file in the service's state folder.
+	pub fn set_tracker_recording(&self, recording: bool) -> Result<(), MndResult> {
+		unsafe {
+			self.api
+				.mnd_root_set_tracker_recording(self.root, recording)
+				.ok_or(MndResult::ErrorInvalidVersion)?
+				.to_result()
+		}
+	}
+
+	pub fn tracker_recording(&self) -> Result<bool, MndResult> {
+		let mut recording = false;
+		unsafe {
+			self.api
+				.mnd_root_get_tracker_recording(self.root, &mut recording)
+				.ok_or(MndResult::ErrorInvalidVersion)?
+				.to_result()?;
+		}
+		Ok(recording)
 	}
 	pub fn recenter_local_spaces(&self) -> Result<(), MndResult> {
 		unsafe {
@@ -709,6 +772,26 @@ pub trait DeviceLogic: MonadoRef {
 		Ok(TrackingState {
 			connected,
 			tracking,
+		})
+	}
+	/// What the estimation of hidden trackers does for the device.
+	/// `ErrorInvalidVersion` on libmonado without the fork's API 1.12.
+	fn estimation_state(&self) -> Result<EstimationState, MndResult> {
+		let mut state = 0u32;
+		let monado = self.monado();
+		unsafe {
+			monado
+				.api
+				.mnd_root_get_device_estimation_state(monado.root, self.index(), &mut state)
+				.ok_or(MndResult::ErrorInvalidVersion)?
+				.to_result()?;
+		}
+		Ok(match state {
+			1 => EstimationState::Learning,
+			2 => EstimationState::Ready,
+			3 => EstimationState::Estimating,
+			4 => EstimationState::Holding,
+			_ => EstimationState::None,
 		})
 	}
 	/// Where the device is right now: its first pose input (head for a headset,

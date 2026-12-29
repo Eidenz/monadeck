@@ -945,6 +945,11 @@ fn sample_state() -> crate::ui::LibState {
     st.scanning = false;
     st.clock = "10:45 PM".into();
     st.hold_pose = Some(true);
+    st.estimation = Some(crate::monado::TrackerEstimation {
+        enabled: true,
+        recording: false,
+        trackers: vec![crate::monado::EstimationState::Ready, crate::monado::EstimationState::Estimating, crate::monado::EstimationState::Ready],
+    });
     st.monado_freeze_supported = true;
     st.monado_clients = vec![
         crate::monado::ClientInfo { id: 3, name: "VRChat".into(), is_app: true, is_primary: true, frozen: false },

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub use libmonado::EstimationState;
 use libmonado::{BlockFlags, ClientLogic, ClientState, DeviceLogic, DeviceRole, Monado};
 use monadeck_core::devices::service_connected;
 
@@ -23,6 +24,19 @@ enum Cmd {
     SetPrimary { client_id: u32 },
     /// Powered-off controllers hold their last pose (true) or go untracked.
     SetHoldPose(bool),
+    /// Hidden body trackers are estimated (true) or freeze in place.
+    SetEstimation(bool),
+    /// Record what the trackers report to a file.
+    SetRecording(bool),
+}
+
+/// The estimation of hidden body trackers, as the service reports it.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct TrackerEstimation {
+    pub enabled: bool,
+    pub recording: bool,
+    /// What it does for each body tracker, in Monado's device order.
+    pub trackers: Vec<EstimationState>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,6 +120,8 @@ struct Status {
     /// The service's hold-pose-when-off mode; `None` when unsupported (not our
     /// fork, or not connected).
     hold_pose: Option<bool>,
+    /// `None` when the runtime can't estimate hidden trackers.
+    estimation: Option<TrackerEstimation>,
     /// The playspace offset on the first tracking origin (what `set_origin`
     /// moves): devices' room-setup poses sit in STAGE behind it.
     origin: Option<openxr::Posef>,
@@ -180,6 +196,29 @@ impl MonadoLink {
         let _ = self.cmd_tx.send(Cmd::SetHoldPose(hold));
     }
 
+    /// The estimation of hidden body trackers; `None` when the runtime doesn't
+    /// have it.
+    pub fn estimation(&self) -> Option<TrackerEstimation> {
+        self.status.lock().unwrap().estimation.clone()
+    }
+
+    /// Estimate hidden body trackers, or let them freeze in place. Kept and
+    /// re-applied like `set_hold_pose`.
+    pub fn set_estimation(&self, enabled: bool) {
+        if let Some(e) = self.status.lock().unwrap().estimation.as_mut() {
+            e.enabled = enabled;
+        }
+        let _ = self.cmd_tx.send(Cmd::SetEstimation(enabled));
+    }
+
+    /// Start or finish a recording of what the trackers report.
+    pub fn set_recording(&self, recording: bool) {
+        if let Some(e) = self.status.lock().unwrap().estimation.as_mut() {
+            e.recording = recording;
+        }
+        let _ = self.cmd_tx.send(Cmd::SetRecording(recording));
+    }
+
     /// Freeze (hold in place) or unfreeze a client's hand-controller poses.
     pub fn set_freeze(&self, client_id: u32, freeze: bool) {
         let _ = self.cmd_tx.send(Cmd::SetFreeze { client_id, freeze });
@@ -221,6 +260,8 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
     let mut lost_since: HashMap<String, Instant> = HashMap::new();
     // The hold-pose-when-off choice, re-applied on every (re)connect.
     let mut desired_hold: Option<bool> = None;
+    // Same for the estimation of hidden trackers.
+    let mut desired_estimation: Option<bool> = None;
     // The running app's Steam AppId: looked up when it changes, and again
     // every few seconds while nothing was found.
     let mut steam_for: Option<String> = None;
@@ -238,6 +279,11 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
             if let (Some(m), Some(hold)) = (&mon, desired_hold) {
                 if m.supports_hold_pose_when_off() {
                     let _ = m.set_hold_pose_when_off(hold);
+                }
+            }
+            if let (Some(m), Some(enabled)) = (&mon, desired_estimation) {
+                if m.supports_tracker_estimation() {
+                    let _ = m.set_tracker_estimation(enabled);
                 }
             }
         }
@@ -283,6 +329,17 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
                     let _ = m.set_hold_pose_when_off(hold);
                 }
             }
+            Ok(Cmd::SetEstimation(enabled)) => {
+                desired_estimation = Some(enabled);
+                if let Some(m) = mon.as_ref().filter(|m| m.supports_tracker_estimation()) {
+                    let _ = m.set_tracker_estimation(enabled);
+                }
+            }
+            Ok(Cmd::SetRecording(recording)) => {
+                if let Some(m) = mon.as_ref().filter(|m| m.supports_tracker_estimation()) {
+                    let _ = m.set_tracker_recording(recording);
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {
                 let running = poll_running(&mut mon);
                 if mon.is_none() {
@@ -302,6 +359,7 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
                     .as_ref()
                     .filter(|m| m.supports_hold_pose_when_off())
                     .and_then(|m| m.hold_pose_when_off().ok());
+                let estimation = poll_estimation(&mon);
                 let clients = poll_clients(&mon, &frozen_ids);
                 let freeze_supported = mon.as_ref().map(|m| m.supports_controller_freeze()).unwrap_or(false);
                 let gloves = poll_gloves(&mon);
@@ -315,6 +373,7 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
                 s.freeze_supported = freeze_supported;
                 s.gloves = gloves;
                 s.hold_pose = hold_pose;
+                s.estimation = estimation;
             }
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -367,6 +426,21 @@ fn poll_gloves(mon: &Option<Monado>) -> (bool, bool) {
             .unwrap_or(false)
     };
     (is_glove(left), is_glove(right))
+}
+
+fn poll_estimation(mon: &Option<Monado>) -> Option<TrackerEstimation> {
+    let m = mon.as_ref().filter(|m| m.supports_tracker_estimation())?;
+    let trackers = m
+        .devices()
+        .map(|devices| {
+            devices.into_iter().filter_map(|d| d.estimation_state().ok()).filter(|s| *s != EstimationState::None).collect()
+        })
+        .unwrap_or_default();
+    Some(TrackerEstimation {
+        enabled: m.tracker_estimation().ok()?,
+        recording: m.tracker_recording().unwrap_or(false),
+        trackers,
+    })
 }
 
 /// Tracking has to be gone this long before a device reads as `Lost`, so a

@@ -391,6 +391,13 @@ pub struct LibState {
     /// The Freeze / Let go choice to keep (persisted, re-applied whenever
     /// Monado comes up).
     pub hold_pose_pref: bool,
+    /// Estimating hidden body trackers; `None` when the runtime can't. Live
+    /// service state, mirrored each frame.
+    pub estimation: Option<crate::monado::TrackerEstimation>,
+    pub estimation_request: Option<bool>,
+    pub recording_request: Option<bool>,
+    /// The Freeze / Estimate choice to keep, like `hold_pose_pref`.
+    pub estimation_pref: bool,
     /// Minutes the currently-running game has been up this session (for the splash).
     pub session_minutes: Option<u32>,
     // Desktop viewer (WayVR-style screen mirror).
@@ -660,6 +667,10 @@ impl LibState {
             hold_pose: None,
             hold_pose_request: None,
             hold_pose_pref: true,
+            estimation: None,
+            estimation_request: None,
+            recording_request: None,
+            estimation_pref: false,
             desktop_rows: Vec::new(),
             desktop_status: String::new(),
             desktop_hid_error: None,
