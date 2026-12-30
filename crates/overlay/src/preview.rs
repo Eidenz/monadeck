@@ -945,6 +945,7 @@ fn sample_state() -> crate::ui::LibState {
     st.scanning = false;
     st.clock = "10:45 PM".into();
     st.hold_pose = Some(true);
+    st.room_level = Some(crate::monado::RoomLevel { enabled: true, level: true, lean_deg: 2.8 });
     st.estimation = Some(crate::monado::TrackerEstimation {
         enabled: true,
         recording: false,

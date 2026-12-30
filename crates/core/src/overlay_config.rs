@@ -199,6 +199,9 @@ pub struct OverlayConfig {
     /// Body trackers no base station can see are estimated instead of freezing
     /// in place. Applied like the above (fork libmonado 1.12).
     pub estimate_hidden_trackers: bool,
+    /// The room is levelled by motion sensors instead of by what the base
+    /// stations say is up. Applied like the above (fork libmonado 1.12).
+    pub level_room: bool,
 }
 
 impl Default for OverlayConfig {
@@ -292,6 +295,7 @@ impl Default for OverlayConfig {
             osc_port: 9001,
             hold_pose_when_off: true,
             estimate_hidden_trackers: false,
+            level_room: false,
         }
     }
 }

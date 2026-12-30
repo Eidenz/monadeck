@@ -398,6 +398,12 @@ pub struct LibState {
     pub recording_request: Option<bool>,
     /// The Freeze / Estimate choice to keep, like `hold_pose_pref`.
     pub estimation_pref: bool,
+    /// The room levelling; `None` when the runtime can't. Live service state,
+    /// mirrored each frame.
+    pub room_level: Option<crate::monado::RoomLevel>,
+    pub level_room_request: Option<bool>,
+    /// The choice to keep, like `hold_pose_pref`.
+    pub level_room_pref: bool,
     /// Minutes the currently-running game has been up this session (for the splash).
     pub session_minutes: Option<u32>,
     // Desktop viewer (WayVR-style screen mirror).
@@ -671,6 +677,9 @@ impl LibState {
             estimation_request: None,
             recording_request: None,
             estimation_pref: false,
+            room_level: None,
+            level_room_request: None,
+            level_room_pref: false,
             desktop_rows: Vec::new(),
             desktop_status: String::new(),
             desktop_hid_error: None,

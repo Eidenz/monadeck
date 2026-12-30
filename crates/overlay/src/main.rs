@@ -960,6 +960,8 @@ fn run() -> Result<()> {
     monado.set_hold_pose(st.hold_pose_pref);
     st.estimation_pref = ov_cfg.estimate_hidden_trackers;
     monado.set_estimation(st.estimation_pref);
+    st.level_room_pref = ov_cfg.level_room;
+    monado.set_leveling(st.level_room_pref);
     desktop.set_defaults(st.screen_curve, st.screen_opacity);
     desktop.spawn_dist = st.screen_spawn_dist;
     desktop.tint = desktop::screen_tint(st.screen_brightness, st.screen_warmth);
@@ -1741,6 +1743,11 @@ fn run() -> Result<()> {
             monado.set_recording(recording);
         }
         st.estimation = monado.estimation();
+        if let Some(enabled) = st.level_room_request.take() {
+            st.level_room_pref = enabled;
+            monado.set_leveling(enabled);
+        }
+        st.room_level = monado.room_level();
         // Fire a pending freeze when its countdown elapses; expose the remaining
         // seconds for the button label meanwhile.
         match pending_freeze {
@@ -3959,6 +3966,7 @@ fn overlay_config_from(
         osc_port: st.osc_port as u16,
         hold_pose_when_off: st.hold_pose_pref,
         estimate_hidden_trackers: st.estimation_pref,
+        level_room: st.level_room_pref,
     }
 }
 

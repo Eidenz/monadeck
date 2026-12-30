@@ -6,7 +6,7 @@ use egui_phosphor::regular as icon;
 use super::kit::*;
 use super::{LibState, SystemTab};
 use crate::gfx::theme;
-use crate::monado::EstimationState;
+use crate::monado::{EstimationState, RoomLevel};
 
 const FAV_GOLD: Color32 = Color32::from_rgb(255, 200, 70);
 const RUNNING_GREEN: Color32 = Color32::from_rgb(90, 220, 120);
@@ -349,6 +349,14 @@ fn estimation_status(trackers: &[(String, EstimationState)]) -> String {
     parts.join(" · ")
 }
 
+fn level_status(level: &RoomLevel) -> String {
+    if level.level {
+        format!("Level · the base stations are {:.1}° off", level.lean_deg)
+    } else {
+        "Measuring while you move".into()
+    }
+}
+
 fn monado(ui: &mut egui::Ui, st: &mut LibState) {
     if let Some(hold) = st.hold_pose {
         group(ui, "When a controller switches off");
@@ -379,6 +387,20 @@ fn monado(ui: &mut egui::Ui, st: &mut LibState) {
             if switch_row(ui, "Record a session", "Saves how your trackers move to a file", &mut recording) {
                 st.recording_request = Some(recording);
                 st.sound_tab = true;
+            }
+        });
+    }
+
+    if let Some(level) = st.room_level {
+        group(ui, "Room");
+        card(ui, |ui| {
+            let mut enabled = level.enabled;
+            if switch_row(ui, "Keep the room level", "Goes by gravity, not by what the base stations say is up", &mut enabled) {
+                st.level_room_request = Some(enabled);
+                st.sound_tab = true;
+            }
+            if level.enabled {
+                note(ui, icon::INFO, &level_status(&level));
             }
         });
     }

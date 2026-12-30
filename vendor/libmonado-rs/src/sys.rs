@@ -317,6 +317,18 @@ pub struct MonadoApi {
 		Option<unsafe extern "C" fn(root: MndRootPtr, recording: bool) -> MndResult>,
 	mnd_root_get_tracker_recording:
 		Option<unsafe extern "C" fn(root: MndRootPtr, out_recording: *mut bool) -> MndResult>,
+	/// Whether the room is kept level by motion sensors, how far that got (off,
+	/// measuring, level) and how many degrees it corrects.
+	mnd_root_set_room_leveling:
+		Option<unsafe extern "C" fn(root: MndRootPtr, enabled: bool) -> MndResult>,
+	mnd_root_get_room_leveling: Option<
+		unsafe extern "C" fn(
+			root: MndRootPtr,
+			out_enabled: *mut bool,
+			out_state: *mut u32,
+			out_lean_deg: *mut f32,
+		) -> MndResult,
+	>,
 	/// What the estimation does for a device, see `EstimationState`.
 	mnd_root_get_device_estimation_state: Option<
 		unsafe extern "C" fn(

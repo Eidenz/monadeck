@@ -340,6 +340,35 @@ impl Monado {
 		}
 		Ok(recording)
 	}
+
+	/// Whether the loaded libmonado.so can keep the room level (the fork's API
+	/// 1.12). Stock Monado returns false.
+	pub fn supports_room_leveling(&self) -> bool {
+		self.api.has_mnd_root_set_room_leveling()
+	}
+
+	/// Level the room by motion sensors, not by what the tracking says is up.
+	pub fn set_room_leveling(&self, enabled: bool) -> Result<(), MndResult> {
+		unsafe {
+			self.api
+				.mnd_root_set_room_leveling(self.root, enabled)
+				.ok_or(MndResult::ErrorInvalidVersion)?
+				.to_result()
+		}
+	}
+
+	/// Whether that is on, whether the room is level by now, and by how many
+	/// degrees it was off.
+	pub fn room_leveling(&self) -> Result<(bool, bool, f32), MndResult> {
+		let (mut enabled, mut state, mut lean_deg) = (false, 0, 0.0);
+		unsafe {
+			self.api
+				.mnd_root_get_room_leveling(self.root, &mut enabled, &mut state, &mut lean_deg)
+				.ok_or(MndResult::ErrorInvalidVersion)?
+				.to_result()?;
+		}
+		Ok((enabled, state == 2, lean_deg))
+	}
 	pub fn recenter_local_spaces(&self) -> Result<(), MndResult> {
 		unsafe {
 			self.api

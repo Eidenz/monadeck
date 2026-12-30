@@ -28,6 +28,18 @@ enum Cmd {
     SetEstimation(bool),
     /// Record what the trackers report to a file.
     SetRecording(bool),
+    /// Level the room by motion sensors (true) or by the base stations.
+    SetLeveling(bool),
+}
+
+/// The room levelling, as the service reports it.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct RoomLevel {
+    pub enabled: bool,
+    /// Done measuring.
+    pub level: bool,
+    /// How far the base stations' idea of up is off, in degrees.
+    pub lean_deg: f32,
 }
 
 /// The estimation of hidden body trackers, as the service reports it.
@@ -129,6 +141,7 @@ struct Status {
     hold_pose: Option<bool>,
     /// `None` when the runtime can't estimate hidden trackers.
     estimation: Option<TrackerEstimation>,
+    room_level: Option<RoomLevel>,
     /// The playspace offset on the first tracking origin (what `set_origin`
     /// moves): devices' room-setup poses sit in STAGE behind it.
     origin: Option<openxr::Posef>,
@@ -203,6 +216,19 @@ impl MonadoLink {
         let _ = self.cmd_tx.send(Cmd::SetHoldPose(hold));
     }
 
+    /// The room levelling; `None` when the runtime doesn't have it.
+    pub fn room_level(&self) -> Option<RoomLevel> {
+        self.status.lock().unwrap().room_level
+    }
+
+    /// Level the room by motion sensors, now and whenever Monado comes up.
+    pub fn set_leveling(&self, enabled: bool) {
+        if let Some(l) = self.status.lock().unwrap().room_level.as_mut() {
+            *l = RoomLevel { enabled, ..Default::default() };
+        }
+        let _ = self.cmd_tx.send(Cmd::SetLeveling(enabled));
+    }
+
     /// The estimation of hidden body trackers; `None` when the runtime doesn't
     /// have it.
     pub fn estimation(&self) -> Option<TrackerEstimation> {
@@ -269,6 +295,7 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
     let mut desired_hold: Option<bool> = None;
     // Same for the estimation of hidden trackers.
     let mut desired_estimation: Option<bool> = None;
+    let mut desired_leveling: Option<bool> = None;
     // The running app's Steam AppId: looked up when it changes, and again
     // every few seconds while nothing was found.
     let mut steam_for: Option<String> = None;
@@ -291,6 +318,11 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
             if let (Some(m), Some(enabled)) = (&mon, desired_estimation) {
                 if m.supports_tracker_estimation() {
                     let _ = m.set_tracker_estimation(enabled);
+                }
+            }
+            if let (Some(m), Some(enabled)) = (&mon, desired_leveling) {
+                if m.supports_room_leveling() {
+                    let _ = m.set_room_leveling(enabled);
                 }
             }
         }
@@ -342,6 +374,12 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
                     let _ = m.set_tracker_estimation(enabled);
                 }
             }
+            Ok(Cmd::SetLeveling(enabled)) => {
+                desired_leveling = Some(enabled);
+                if let Some(m) = mon.as_ref().filter(|m| m.supports_room_leveling()) {
+                    let _ = m.set_room_leveling(enabled);
+                }
+            }
             Ok(Cmd::SetRecording(recording)) => {
                 if let Some(m) = mon.as_ref().filter(|m| m.supports_tracker_estimation()) {
                     let _ = m.set_tracker_recording(recording);
@@ -367,6 +405,7 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
                     .filter(|m| m.supports_hold_pose_when_off())
                     .and_then(|m| m.hold_pose_when_off().ok());
                 let estimation = poll_estimation(&mon);
+                let room_level = poll_room_level(&mon);
                 let clients = poll_clients(&mon, &frozen_ids);
                 let freeze_supported = mon.as_ref().map(|m| m.supports_controller_freeze()).unwrap_or(false);
                 let gloves = poll_gloves(&mon);
@@ -381,6 +420,7 @@ fn worker(cmd_rx: Receiver<Cmd>, status: Arc<Mutex<Status>>) {
                 s.gloves = gloves;
                 s.hold_pose = hold_pose;
                 s.estimation = estimation;
+                s.room_level = room_level;
             }
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -433,6 +473,12 @@ fn poll_gloves(mon: &Option<Monado>) -> (bool, bool) {
             .unwrap_or(false)
     };
     (is_glove(left), is_glove(right))
+}
+
+fn poll_room_level(mon: &Option<Monado>) -> Option<RoomLevel> {
+    let m = mon.as_ref().filter(|m| m.supports_room_leveling())?;
+    let (enabled, level, lean_deg) = m.room_leveling().ok()?;
+    Some(RoomLevel { enabled, level, lean_deg })
 }
 
 fn poll_estimation(mon: &Option<Monado>) -> Option<TrackerEstimation> {

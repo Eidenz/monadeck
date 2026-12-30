@@ -474,7 +474,47 @@ const STATION_STALE_SECS: i64 = 3600;
 pub fn base_stations() -> Vec<BaseStation> {
     let root = steam_root();
     let Some(db) = read_json(&db_path(&root)) else { return Vec::new() };
-    base_stations_from(&db, read_json(&chap_path(&root)).as_ref())
+    let level = level_path().and_then(|p| read_json(&p));
+    base_stations_from(&db, read_json(&chap_path(&root)).as_ref(), level.as_ref().and_then(LevelRoom::from_json).as_ref())
+}
+
+/// Where the fork's service keeps the room level (its `room_level.cpp`).
+fn level_path() -> Option<PathBuf> {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")))?;
+    Some(state.join("monado/room-level.json"))
+}
+
+/// The room as the service places it while it keeps it level: around the
+/// reference station, by gravity.
+struct LevelRoom {
+    universe: String,
+    /// Middle of the play space, from the reference station.
+    centre: Vec3,
+    /// Up in the reference station's own frame.
+    up: Option<Vec3>,
+}
+
+impl LevelRoom {
+    /// `None` while levelling is off or hasn't got anywhere yet.
+    fn from_json(v: &Value) -> Option<Self> {
+        let vec3 = |v: &Value| {
+            let a = v.as_array().filter(|a| a.len() == 3)?;
+            Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
+        };
+        if v["version"] != 1 || v["enabled"] != true {
+            return None;
+        }
+        let reference =
+            v["stations"].as_array().into_iter().flatten().find(|s| s["distance"].as_f64().is_some_and(|d| d < 0.01));
+        Some(Self {
+            universe: id_string(&v["universe"])?,
+            centre: vec3(&v["centre"])?,
+            up: reference.and_then(|s| vec3(&s["up"])),
+        })
+    }
 }
 
 fn from_to(a: Vec3, b: Vec3) -> Quat {
@@ -498,7 +538,7 @@ fn from_to(a: Vec3, b: Vec3) -> Quat {
 /// universe is its reference station's frame (the one at the origin), which
 /// hangs tilted; the driver reports poses levelled by that station's gravity,
 /// and Monado then applies the room setup.
-fn base_stations_from(db: &Value, chap: Option<&Value>) -> Vec<BaseStation> {
+fn base_stations_from(db: &Value, chap: Option<&Value>, level_room: Option<&LevelRoom>) -> Vec<BaseStation> {
     let universes = known_universes(db);
     let Some((id, standing)) = effective(&universes, chap) else { return Vec::new() };
     let Some(universe) = db["known_universes"]
@@ -559,14 +599,18 @@ fn base_stations_from(db: &Value, chap: Option<&Value>) -> Vec<BaseStation> {
     // Up in the universe: the reference station's gravity, else every
     // station's averaged (each brought into the universe).
     let reference = raws.iter().find(|r| r.p.iter().all(|c| c.abs() < 1e-4)).and_then(|r| gravity.get(&r.serial));
-    let up = match reference {
+    let level_room = level_room.filter(|l| l.universe == id);
+    let up = match level_room.and_then(|l| l.up).as_ref().or(reference) {
         Some(g) => *g,
         None => raws.iter().filter_map(|r| gravity.get(&r.serial).map(|g| rotate(r.q, *g))).fold([0.0; 3], |a, g| {
             [a[0] + g[0], a[1] + g[1], a[2] + g[2]]
         }),
     };
     let level = if up.iter().all(|c| c.abs() < 1e-9) { [0.0, 0.0, 0.0, 1.0] } else { from_to(up, [0.0, 1.0, 0.0]) };
-    let (rq, rp) = room_transform(standing);
+    let (rq, mut rp) = room_transform(standing);
+    if let Some(l) = level_room {
+        rp = rotate(rq, l.centre.map(|c| -c));
+    }
 
     let newest = seen.values().copied().max();
     raws.iter()
@@ -761,7 +805,7 @@ mod tests {
         .unwrap();
         let chap = json!({ "universes": [{ "universeID": "1773272405", "standing": {
             "translation": [-0.2217541432840871, 2.2037470284573395, 1.2391897404737344], "yaw": -0.9562688746484233 } }] });
-        let st = base_stations_from(&db, Some(&chap));
+        let st = base_stations_from(&db, Some(&chap), None);
         // The unplugged one (seen ~7 h before the others) is left out.
         assert_eq!(st.iter().map(|s| s.serial.as_str()).collect::<Vec<_>>(), ["LHB-868655A9", "LHB-E835359E"]);
         let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.02);
@@ -779,6 +823,43 @@ mod tests {
         let up = rotate(st[1].orientation, [-0.058, 0.821, 0.569]);
         assert!(up[1] > 0.99, "{up:?}");
         // Without a room setup there's no telling where they are.
-        assert!(base_stations_from(&db, None).is_empty());
+        assert!(base_stations_from(&db, None, None).is_empty());
+    }
+
+    /// Kept level by the service, the room hangs on the reference station: up is
+    /// what was measured, and the middle is where it was in a level room.
+    #[test]
+    fn base_stations_in_a_level_room() {
+        let db = json!({
+            "known_universes": [{ "id": "42", "base_stations": [
+                { "base_serial_number": 1, "target_pose": { "pose": [0, 0, 0, 1, 0, 0, 0] } },
+                { "base_serial_number": 2, "target_pose": { "pose": [0, 0, 0, 1, -3, 0, 0] } }
+            ]}],
+            "base_stations": [
+                { "config": { "serialNumber": 1 }, "dynamic_states": [{ "dynamic_state": { "gravity_vector": [0, 1, 0] }, "time_last_seen": "100" }] }
+            ]
+        });
+        let chap = json!({ "universes": [{ "universeID": "42", "standing": { "translation": [0.5, 2.0, 0.0], "yaw": 0.0 } }] });
+        let plain = base_stations_from(&db, Some(&chap), None);
+        assert!(plain[0].position.iter().zip([0.5, 2.0, 0.0]).all(|(a, b)| close(*a, b)));
+
+        // The station says it hangs straight, but it leans 0.1 rad to the side.
+        let file = |enabled: bool, universe: &str| {
+            json!({ "version": 1, "enabled": enabled, "universe": universe, "centre": [-0.6, -1.9, 0.1],
+                "stations": [{ "distance": 4.2, "up": [1, 0, 0], "sessions": 1 },
+                    { "distance": 0, "up": [0.1f64.sin(), 0.1f64.cos(), 0], "sessions": 3 }] })
+        };
+        let level = LevelRoom::from_json(&file(true, "42")).unwrap();
+        let st = base_stations_from(&db, Some(&chap), Some(&level));
+        assert!(st[0].position.iter().zip([0.6, 1.9, -0.1]).all(|(a, b)| close(*a, b)), "{:?}", st[0].position);
+        let side = [0.6 + 3.0 * 0.1f64.cos(), 1.9 + 3.0 * 0.1f64.sin(), -0.1];
+        assert!(st[1].position.iter().zip(side).all(|(a, b)| close(*a, b)), "{:?}", st[1].position);
+
+        // Off, not there yet, or about another room.
+        assert!(LevelRoom::from_json(&file(false, "42")).is_none());
+        assert!(LevelRoom::from_json(&json!({ "version": 1, "enabled": true, "universe": "42", "stations": [] })).is_none());
+        let other = LevelRoom::from_json(&file(true, "7"));
+        let st = base_stations_from(&db, Some(&chap), other.as_ref());
+        assert!(st[0].position.iter().zip([0.5, 2.0, 0.0]).all(|(a, b)| close(*a, b)));
     }
 }
