@@ -2,7 +2,15 @@
 // on the system at build or run time.
 
 fn main() {
-    bake_env("translate.env", &[("base_url", "MD_TRANSLATE_BASE_URL"), ("model", "MD_TRANSLATE_MODEL"), ("api_key", "MD_TRANSLATE_API_KEY")]);
+    bake_env(
+        "translate.env",
+        &[
+            ("base_url", "MD_TRANSLATE_BASE_URL"),
+            ("model", "MD_TRANSLATE_MODEL"),
+            ("api_key", "MD_TRANSLATE_API_KEY"),
+            ("thinking", "MD_TRANSLATE_THINKING"),
+        ],
+    );
     bake_env("picsur.env", &[("base_url", "MD_PICSUR_BASE_URL"), ("api_key", "MD_PICSUR_API_KEY")]);
 }
 

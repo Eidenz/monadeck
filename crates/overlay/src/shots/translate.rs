@@ -11,6 +11,7 @@ use base64::Engine;
 const BASE_URL: Option<&str> = option_env!("MD_TRANSLATE_BASE_URL");
 const MODEL: Option<&str> = option_env!("MD_TRANSLATE_MODEL");
 const API_KEY: Option<&str> = option_env!("MD_TRANSLATE_API_KEY");
+const THINKING: Option<&str> = option_env!("MD_TRANSLATE_THINKING");
 
 const PROMPT: &str = "Read all text in this image and translate it into English. \
 Output only the translation — no preamble, notes, or commentary. \
@@ -32,12 +33,9 @@ pub fn translate_image(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read image: {e}"))?;
     let data_url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
 
-    // Thinking models (Qwen3.x) otherwise spend the whole budget reasoning and
-    // return empty content; llama.cpp honours `chat_template_kwargs`.
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "model": model,
         "stream": false,
-        "chat_template_kwargs": { "enable_thinking": false },
         "messages": [{
             "role": "user",
             "content": [
@@ -46,6 +44,14 @@ pub fn translate_image(path: &Path) -> Result<String, String> {
             ]
         }]
     });
+    // Thinking models (Qwen3.x) otherwise spend the whole budget reasoning and
+    // return empty content; llama.cpp honours `chat_template_kwargs`. Some
+    // models instead write their reasoning into the answer when told not to
+    // think: `thinking=on` leaves the switch out, and the server keeps the
+    // reasoning apart from the answer.
+    if !matches!(THINKING.map(str::trim), Some("on" | "true" | "yes" | "1")) {
+        body["chat_template_kwargs"] = serde_json::json!({ "enable_thinking": false });
+    }
 
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(300))).build().into();
