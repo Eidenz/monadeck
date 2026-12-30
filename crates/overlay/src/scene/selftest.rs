@@ -206,13 +206,22 @@ fn sample() -> Vec<Item> {
         let p = s.position.map(|v| v as f32);
         let q = s.orientation.map(|v| v as f32);
         println!("base station {} at {:.2?}", s.serial, p);
-        items.push(Item::Model { name: BASE_STATION_MODEL.into(), pose: math::pose(p, q), buttons: None, alpha: 0.85 });
+        items.push(Item::Model { name: BASE_STATION_MODEL.into(), pose: math::pose(p, q), buttons: None, alpha: 0.85, tint: None });
     }
     items.push(Item::Model {
         name: "{tundra_labs}tundra_tracker".into(),
         pose: math::pose([0.12, 0.95, -0.55], tilt(-80.0)),
         buttons: None,
         alpha: 0.85,
+        tint: None,
+    });
+    // Another one, hidden and estimated.
+    items.push(Item::Model {
+        name: "{tundra_labs}tundra_tracker".into(),
+        pose: math::pose([0.27, 0.95, -0.55], tilt(-80.0)),
+        buttons: None,
+        alpha: 0.88,
+        tint: Some(super::ESTIMATED_TINT),
     });
     // Controllers held at rest, grips pointing slightly forward.
     let left = Buttons { stick: (0.6, 0.8), ..Default::default() };

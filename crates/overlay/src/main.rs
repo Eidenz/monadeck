@@ -537,7 +537,7 @@ fn run() -> Result<()> {
         None
     };
     // Trackers by model, re-listed when the device list changes.
-    let mut trackers3d: Vec<(&'static str, xr::Space)> = Vec::new();
+    let mut trackers3d: Vec<(&'static str, String, xr::Space)> = Vec::new();
     let mut xdev_generation: Option<u64> = None;
     let mut xdev_checked: Option<Instant> = None;
     // Base stations from SteamVR's files (re-read now and then).
@@ -2212,7 +2212,9 @@ fn run() -> Result<()> {
                             .unwrap_or_default()
                             .into_iter()
                             .filter(|x| x.can_create_space())
-                            .filter_map(|x| Some((scene::tracker_model(x.name())?, x.create_space(xr::Posef::IDENTITY).ok()?)))
+                            .filter_map(|x| {
+                                Some((scene::tracker_model(x.name())?, x.serial().to_string(), x.create_space(xr::Posef::IDENTITY).ok()?))
+                            })
                             .collect();
                         log::info!("scene: {} tracker(s)", trackers3d.len());
                     }
@@ -2248,9 +2250,10 @@ fn run() -> Result<()> {
                 }
             }
             if st.models_trackers {
-                for (model, sp) in &trackers3d {
+                for (model, serial, sp) in &trackers3d {
                     if let Some(pose) = locate_pose(sp, &space, time) {
-                        world3d.push(scene::Item::Model { name: model.to_string(), pose, buttons: None, alpha: 0.88 });
+                        let tint = st.estimation.as_ref().is_some_and(|e| e.stands_in_for(serial)).then_some(scene::ESTIMATED_TINT);
+                        world3d.push(scene::Item::Model { name: model.to_string(), pose, buttons: None, alpha: 0.88, tint });
                     }
                 }
             }
@@ -2261,7 +2264,7 @@ fn run() -> Result<()> {
                 }
                 for b in &stations3d {
                     let local = scene::math::pose(b.position.map(|v| v as f32), b.orientation.map(|v| v as f32));
-                    world3d.push(scene::Item::Model { name: scene::BASE_STATION_MODEL.into(), pose: pose_compose(&in_space, &local), buttons: None, alpha: 0.85 });
+                    world3d.push(scene::Item::Model { name: scene::BASE_STATION_MODEL.into(), pose: pose_compose(&in_space, &local), buttons: None, alpha: 0.85, tint: None });
                 }
             }
             if let (true, true, Some(stage)) = (st.models_grid, home, stage) {
@@ -2275,7 +2278,7 @@ fn run() -> Result<()> {
                 room,
                 head: hmd,
                 hands: [locate_pose(&aim_left, &space, time), locate_pose(&aim_right, &space, time)],
-                trackers: if st.boundary_trackers && boundary_walls { trackers3d.iter().filter_map(|(_, sp)| locate_pose(sp, &space, time)).collect() } else { Vec::new() },
+                trackers: if st.boundary_trackers && boundary_walls { trackers3d.iter().filter_map(|(_, _, sp)| locate_pose(sp, &space, time)).collect() } else { Vec::new() },
                 reach: st.boundary_reach,
                 glow_head: st.boundary_glow_head,
                 glow_hands: st.boundary_glow_hands,

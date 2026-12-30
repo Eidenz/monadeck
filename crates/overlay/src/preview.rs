@@ -948,7 +948,11 @@ fn sample_state() -> crate::ui::LibState {
     st.estimation = Some(crate::monado::TrackerEstimation {
         enabled: true,
         recording: false,
-        trackers: vec![crate::monado::EstimationState::Ready, crate::monado::EstimationState::Estimating, crate::monado::EstimationState::Ready],
+        trackers: vec![
+            ("LHR-1".into(), crate::monado::EstimationState::Ready),
+            ("LHR-2".into(), crate::monado::EstimationState::Estimating),
+            ("LHR-3".into(), crate::monado::EstimationState::Ready),
+        ],
     });
     st.monado_freeze_supported = true;
     st.monado_clients = vec![

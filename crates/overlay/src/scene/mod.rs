@@ -24,6 +24,8 @@ pub use walls::{Near, Walls};
 
 /// The rim and grid colour (linear): Monadeck's teal.
 const TEAL: [f32; 3] = [0.05, 0.74, 0.63];
+/// A tracker whose place is estimated, because nothing can see it.
+pub const ESTIMATED_TINT: [f32; 3] = [1.0, 0.62, 0.18];
 /// Glove hands' joints and bones.
 const HAND_TINT: [f32; 3] = [0.62, 0.68, 0.74];
 /// The boundary's outline on the floor: lighter than the grid it lies on.
@@ -47,8 +49,8 @@ pub struct Buttons {
 
 /// One thing in the scene, in the eye views' space.
 pub enum Item {
-    /// A SteamVR model at `pose` (its model origin).
-    Model { name: String, pose: xr::Posef, buttons: Option<Buttons>, alpha: f32 },
+    /// A SteamVR model at `pose` (its model origin), in one colour with `tint`.
+    Model { name: String, pose: xr::Posef, buttons: Option<Buttons>, alpha: f32, tint: Option<[f32; 3]> },
     /// A controller by its grip pose: the model's own grip frame (`openxr_grip`,
     /// else `grip`) puts it in the hand.
     Controller { name: String, grip: xr::Posef, buttons: Buttons },
@@ -394,14 +396,14 @@ impl Scene {
                     center: [0.0; 2],
                 }),
                 Item::Rod { from, to, radius, tint } => out.extend(self.rod(*from, *to, *radius, *tint, 0.9)),
-                Item::Model { name, pose, buttons, alpha } => self.model_draws(name, pose, buttons.as_ref(), *alpha, &mut out),
+                Item::Model { name, pose, buttons, alpha, tint } => self.model_draws(name, pose, buttons.as_ref(), *alpha, *tint, &mut out),
                 Item::Controller { name, grip, buttons } => {
                     if let Some(Slot::Ready(m)) = self.models.get(name) {
                         let origin = match &m.grip {
                             Some(g) => pose_compose(grip, &pose_invert(g)),
                             None => *grip,
                         };
-                        self.model_draws(name, &origin, Some(buttons), 0.92, &mut out);
+                        self.model_draws(name, &origin, Some(buttons), 0.92, None, &mut out);
                     }
                 }
             }
@@ -409,7 +411,7 @@ impl Scene {
         out
     }
 
-    fn model_draws<'a>(&'a self, name: &str, pose: &xr::Posef, buttons: Option<&Buttons>, alpha: f32, out: &mut Vec<Draw<'a>>) {
+    fn model_draws<'a>(&'a self, name: &str, pose: &xr::Posef, buttons: Option<&Buttons>, alpha: f32, tint: Option<[f32; 3]>, out: &mut Vec<Draw<'a>>) {
         let Some(Slot::Ready(m)) = self.models.get(name) else { return };
         let base = math::from_pose(pose);
         for part in &m.parts {
@@ -421,9 +423,9 @@ impl Scene {
                 mesh: &part.mesh,
                 texture: part.texture.and_then(|i| m.textures.get(i)),
                 model: math::mul(&base, &local),
-                tint: TEAL,
+                tint: tint.unwrap_or(TEAL),
                 alpha,
-                mode: if part.texture.is_some() { Mode::Textured } else { Mode::Tint },
+                mode: if part.texture.is_some() && tint.is_none() { Mode::Textured } else { Mode::Tint },
                 center: [0.0; 2],
             });
         }

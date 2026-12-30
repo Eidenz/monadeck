@@ -35,8 +35,15 @@ enum Cmd {
 pub struct TrackerEstimation {
     pub enabled: bool,
     pub recording: bool,
-    /// What it does for each body tracker, in Monado's device order.
-    pub trackers: Vec<EstimationState>,
+    /// What it does for each body tracker by serial, in Monado's device order.
+    pub trackers: Vec<(String, EstimationState)>,
+}
+
+impl TrackerEstimation {
+    /// Whether that tracker is hidden and what Monado reports is an estimate.
+    pub fn stands_in_for(&self, serial: &str) -> bool {
+        self.trackers.iter().any(|(s, state)| s == serial && matches!(state, EstimationState::Estimating | EstimationState::Holding))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -433,7 +440,11 @@ fn poll_estimation(mon: &Option<Monado>) -> Option<TrackerEstimation> {
     let trackers = m
         .devices()
         .map(|devices| {
-            devices.into_iter().filter_map(|d| d.estimation_state().ok()).filter(|s| *s != EstimationState::None).collect()
+            devices
+                .into_iter()
+                .filter_map(|d| Some((d.serial().unwrap_or_default(), d.estimation_state().ok()?)))
+                .filter(|(_, s)| *s != EstimationState::None)
+                .collect()
         })
         .unwrap_or_default();
     Some(TrackerEstimation {
