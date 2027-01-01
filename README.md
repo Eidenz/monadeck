@@ -39,6 +39,8 @@ Monadeck is two halves that share one configuration: an in-headset overlay you l
 - **Draw a boundary around your play area.** Trace it in the headset and its walls fade in as you get close; games learn its size too.
 - **Hear VR through your headset.** Its speakers and microphone become the desktop's defaults while VR runs, and the old ones come back when it stops.
 - **Look after Lighthouse tracking without opening SteamVR.** Set your floor and play area, pair controllers and trackers, and switch base stations on and off with VR.
+- **Keep your body trackers when nothing can see them.** A hidden tracker keeps following your body instead of freezing in place.
+- **Keep your room level.** Up is where gravity says it is, even when your base stations disagree.
 - **Set up Monado in one click.** The desktop app installs prebuilt forks of Monado and xrizer, runs the service, and switches runtimes without breaking SteamVR.
 - **Or stream to a standalone headset with WiVRn.** Monadeck can run [WiVRn](https://github.com/WiVRn/WiVRn) instead, with PIN pairing and the same overlay.
 - **Wireless or by USB cable.** A standalone headset connects to WiVRn over Wi-Fi, or through its cable in one click.
@@ -50,7 +52,7 @@ It deliberately doesn't build Monado from source or manage drivers. For that, [E
 - **Linux** with a Wayland desktop (the screen mirror uses the desktop portal and PipeWire; KDE is what it's tested on).
 - A **Monado**-based OpenXR runtime and **xrizer** for OpenVR games, though not up front: Monadeck can install prebuilt builds of its Monado and xrizer forks for you (Settings → General → *Install built-in*), or use your own. For a standalone headset, install **WiVRn** (26.6 or newer, from your distribution or as a Flatpak) and choose it as the runtime instead.
 - **Steam** (with Proton for Windows games) for your library and cover art. Lighthouse headsets also need **SteamVR** installed: Monado uses its tracking driver, but SteamVR itself never runs.
-- Some features need the [Monado fork](https://github.com/Eidenz/Monado): controller freeze, in-headset screenshots, device hotplug, switched-off and out-of-tracking device states, glove batteries, letting go of switched-off controllers, and setting the floor without SteamVR. They hide themselves on stock Monado.
+- Some features need the [Monado fork](https://github.com/Eidenz/Monado): controller freeze, in-headset screenshots, device hotplug, switched-off and out-of-tracking device states, glove batteries, letting go of switched-off controllers, following hidden body trackers, keeping the room level, and setting the floor without SteamVR. They hide themselves on stock Monado.
 
 ## Install
 

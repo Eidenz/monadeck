@@ -197,7 +197,8 @@ pub struct OverlayConfig {
     /// Applied to the service whenever it comes up (fork libmonado 1.9).
     pub hold_pose_when_off: bool,
     /// Body trackers no base station can see are estimated instead of freezing
-    /// in place. Applied like the above (fork libmonado 1.12).
+    /// in place (true, unless switched off). Applied like the above (fork
+    /// libmonado 1.12), so it's about wired headsets: WiVRn has no such thing.
     pub estimate_hidden_trackers: bool,
     /// The room is levelled by motion sensors instead of by what the base
     /// stations say is up. Applied like the above (fork libmonado 1.12).
@@ -294,7 +295,7 @@ impl Default for OverlayConfig {
             osc_enabled: false,
             osc_port: 9001,
             hold_pose_when_off: true,
-            estimate_hidden_trackers: false,
+            estimate_hidden_trackers: true,
             level_room: false,
         }
     }
@@ -336,6 +337,16 @@ impl OverlayConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_trackers_are_estimated_unless_switched_off() {
+        // Also for whoever comes from a version that didn't have it.
+        let old: OverlayConfig = serde_json::from_str(r#"{"hold_pose_when_off":false}"#).unwrap();
+        assert!(old.estimate_hidden_trackers);
+        assert!(!old.level_room);
+        let off: OverlayConfig = serde_json::from_str(r#"{"estimate_hidden_trackers":false}"#).unwrap();
+        assert!(!off.estimate_hidden_trackers);
+    }
 
     #[test]
     fn screencast_tokens_migrate_from_the_single_token() {
