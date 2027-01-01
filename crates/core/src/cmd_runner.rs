@@ -250,6 +250,8 @@ mod tests {
             }
             sleep(Duration::from_millis(20));
         }
+        // It can be gone before its last words were read.
+        r.join_readers();
         let lines = r.lines();
         assert!(lines.iter().any(|l| l == "hello"));
         assert!(lines.iter().any(|l| l == "world"));
